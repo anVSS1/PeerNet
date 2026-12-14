@@ -100,7 +100,7 @@ class AccountTests(AppTestCase):
     def test_everything_needs_signing_in(self):
         client = self.client()
         for rule in self.app.url_map.iter_rules():
-            if rule.endpoint.startswith(('static', 'auth.')) or rule.rule.startswith(('/login', '/register', '/health')):
+            if rule.endpoint.startswith(('static', 'auth.')) or rule.rule.startswith(('/login', '/register', '/health', '/forgot', '/reset')):
                 continue
             url = re.sub(r'<int:[^>]+>', '1', rule.rule)
             url = re.sub(r'<[^>]+>', 'x', url)

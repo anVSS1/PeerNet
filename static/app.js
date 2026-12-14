@@ -42,11 +42,15 @@ async function act(button, errorBox, action) {
 // ── Plain JSON forms: <form data-post="/url" data-go="/next"> ─────────
 $$('form[data-post]').forEach((form) => form.addEventListener('submit', (event) => {
   event.preventDefault();
+  if (form.dataset.confirm && !confirm(form.dataset.confirm)) return;
   act($('[type=submit]', form), $('.form-error', form), async () => {
     await send(form.dataset.post, Object.fromEntries(new FormData(form)));
     location.href = form.dataset.go || location.href;
   });
 }));
+
+// The secret part of a password link stands after the #, which browsers never send to a server.
+$$('[data-from-address]').forEach((input) => { input.value = location.hash.slice(1); });
 
 // ── Single buttons: <button data-action="/url" data-confirm="...">  ───
 $$('button[data-action]').forEach((button) => button.addEventListener('click', () => {
@@ -273,6 +277,22 @@ $$('input[data-person]').forEach((box) => box.addEventListener('change', async (
   }
   box.disabled = false;
 }));
+const linkDialog = $('#password-link');
+$$('[data-password-link]').forEach((button) => button.addEventListener('click', () => act(button, null, async () => {
+  const answer = await send(`/api/admin/people/${button.dataset.passwordLink}/password-link`);
+  $('p', linkDialog).textContent = `Give this link to ${answer.name} in person or through a private channel. It works once, for ${answer.minutes} minutes. This action was recorded.`;
+  $('input', linkDialog).value = answer.link;
+  $('#copy-link').textContent = 'Copy link';
+  linkDialog.showModal();
+  button.disabled = false;
+})));
+if (linkDialog) $('#copy-link').addEventListener('click', async (event) => {
+  $('input', linkDialog).select();
+  try {
+    await navigator.clipboard.writeText($('input', linkDialog).value);
+    event.target.textContent = 'Copied';
+  } catch { event.target.textContent = 'Press Ctrl+C to copy'; }
+});
 const recordButton = $('#check-record');
 if (recordButton) recordButton.addEventListener('click', () => {
   const output = $('#record-result');

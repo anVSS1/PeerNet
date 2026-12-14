@@ -18,13 +18,19 @@
 {% if tab == 'people' %}
 <p class="quiet">Supervisors appear in the list authors choose from. Changes are saved at once.</p>
 <section class="sheet table-wrap"><table>
-  <thead><tr><th>Name</th><th>Email</th><th>Supervisor</th><th>Administrator</th><th>Can sign in</th></tr></thead>
+  <thead><tr><th>Name</th><th>Email</th><th>Supervisor</th><th>Administrator</th><th>Can sign in</th><th>Password</th></tr></thead>
   <tbody>{% for person in people %}
     <tr><td><b>{{ person.name }}</b></td><td>{{ person.email }}</td>
       {% for field, on, word in (('is_supervisor', person.is_supervisor, 'Supervisor'), ('is_admin', person.role == 'org_admin', 'Administrator'), ('is_active', person.is_active, 'Can sign in')) %}
       <td><input type="checkbox" name="{{ field }}" data-person="{{ person.id }}" aria-label="{{ word }}: {{ person.name }}" {% if on %}checked{% endif %} {% if person.id == me.id and field != 'is_supervisor' %}disabled{% endif %}></td>
-      {% endfor %}</tr>{% endfor %}
+      {% endfor %}
+      <td style="white-space:nowrap">{% if not person.password_hash %}<span class="quiet">University</span>{% elif person.role == 'org_admin' or not person.is_active %}<span class="quiet">–</span>{% else %}<button class="link" data-password-link="{{ person.id }}" aria-label="Create a password link for {{ person.name }}">Create link</button>{% endif %}</td></tr>{% endfor %}
   </tbody></table></section>
+<dialog id="password-link"><h2>Password link</h2>
+  <p></p>
+  <div class="field"><label for="link-value">Link</label><input type="text" id="link-value" readonly></div>
+  <div class="row"><button type="button" id="copy-link">Copy link</button><button type="button" class="plain" data-close>Close</button></div>
+</dialog>
 
 {% elif tab == 'held' %}
 {% for paper in held %}
@@ -63,6 +69,8 @@
   <dl class="facts">
     <dt>Where papers may be sent</dt><dd>{{ 'Outside services (test mode)' if test_mode else 'Only servers inside your network' }}</dd>
     <dt>Model memory</dt><dd>{{ '{:,}'.format(settings.MODEL_CONTEXT_TOKENS) }} tokens. The model server must use at least this value, otherwise long papers are cut without warning.</dd>
+    <dt>At the same time</dt><dd>{{ settings.PAPERS_AT_ONCE }} paper{{ 's' if settings.PAPERS_AT_ONCE != 1 }}, with {{ settings.AI_MAX_PARALLEL }} reviewer{{ 's' if settings.AI_MAX_PARALLEL != 1 }} each. Other papers wait in line.</dd>
+    <dt>Email</dt><dd>{{ 'Sent through ' ~ settings.SMTP_HOST if settings.SMTP_HOST else 'Not set up. Nobody gets alerts, and you create password links under People.' }}</dd>
     <dt>How PDFs are read</dt><dd>{{ 'Always from page images' if settings.PDF_READING_MODE == 'vision' else 'Text in the file first, page images when there is none' }}</dd>
   </dl>
   <p class="quiet">These are set in the .env file on the server.</p>
@@ -75,7 +83,13 @@
   <div id="record-result" role="status" style="margin-top:1rem"></div>
 </section>
 <section class="sheet"><h2>Keep a copy elsewhere</h2>
-  <p>Copy <code>{{ checkpoint_file }}</code> to another machine regularly. Somebody who controls this whole server could rewrite the record, but not the copy.</p>
+  <p>Copy <code style="overflow-wrap:anywhere">{{ checkpoint_file }}</code> to another machine regularly. Somebody who controls this whole server could rewrite the record, but not the copy.</p>
+</section>
+<section class="sheet table-wrap"><h2>Deleted papers</h2>
+  {% if deletions %}<table>
+    <thead><tr><th>When</th><th>Deleted by</th><th>Paper of</th><th>Reason</th><th>Entry</th></tr></thead>
+    <tbody>{% for entry in deletions %}<tr><td style="white-space:nowrap">{{ entry.timestamp | moment }}</td><td>{{ names.get(entry.actor_id, 'Unknown') }}</td><td>{{ names.get(entry.data.get('author'), 'Unknown') }}</td><td style="overflow-wrap:anywhere">{{ entry.data.get('reason') }}</td><td>{{ entry.seq }}</td></tr>{% endfor %}</tbody>
+  </table>{% else %}<p class="quiet">No paper was deleted.</p>{% endif %}
 </section>
 {% endif %}
 {% endblock %}

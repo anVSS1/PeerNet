@@ -83,6 +83,9 @@ class Config:
     MODEL_CONTEXT_TOKENS = _int('MODEL_CONTEXT_TOKENS', 65536)
     AI_MAX_OUTPUT_TOKENS = _int('AI_MAX_OUTPUT_TOKENS', 12000)
     AI_TIMEOUT_SECONDS = _float('AI_TIMEOUT_SECONDS', 900)
+    # Papers worked on at the same time, and reviewers at the same time for each of them.
+    # The model server can get up to PAPERS_AT_ONCE x AI_MAX_PARALLEL review requests together.
+    PAPERS_AT_ONCE = max(1, _int('PAPERS_AT_ONCE', 2))
     AI_MAX_PARALLEL = max(1, _int('AI_MAX_PARALLEL', 2))
     REVIEW_LANGUAGE = os.getenv('REVIEW_LANGUAGE', 'English').strip()
 
@@ -114,8 +117,19 @@ class Config:
     HOST = os.getenv('HOST', '127.0.0.1')
     PORT = _int('PORT', 5000)
     TRUST_PROXY = _bool('TRUST_PROXY')
+    # The address people open, for links in emails. Never taken from a request, which can be forged.
+    PUBLIC_URL = os.getenv('PUBLIC_URL', '').strip().rstrip('/')
+    PASSWORD_LINK_MINUTES = max(5, _int('PASSWORD_LINK_MINUTES', 30))
     LOG_LEVEL = os.getenv('LOG_LEVEL', 'INFO')
     LOG_FILE = os.getenv('LOG_FILE', 'logs/peernet.log')
+
+    # ── Email through your own mail server (optional) ─────────────
+    SMTP_HOST = os.getenv('SMTP_HOST', '').strip()
+    SMTP_PORT = _int('SMTP_PORT', 587)
+    SMTP_SECURITY = os.getenv('SMTP_SECURITY', 'starttls').strip().lower()
+    SMTP_USERNAME = os.getenv('SMTP_USERNAME', '').strip()
+    SMTP_PASSWORD = os.getenv('SMTP_PASSWORD', '')
+    MAIL_FROM = os.getenv('MAIL_FROM', '').strip()
 
     # ── University sign-in (OpenID Connect) ───────────────────────
     OIDC_ENABLED = _bool('OIDC_ENABLED')

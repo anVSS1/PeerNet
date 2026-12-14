@@ -80,6 +80,22 @@ def register_page():
     return render_template('register.html')
 
 
+@dashboard_bp.route('/forgot-password')
+def forgot_page():
+    return render_template('password.html', mode='forgot', mail=bool(Config.SMTP_HOST))
+
+
+@dashboard_bp.route('/reset-password')
+def reset_page():
+    return render_template('password.html', mode='reset')
+
+
+@dashboard_bp.route('/account')
+@login_required
+def account():
+    return render_template('account.html')
+
+
 @dashboard_bp.route('/')
 def home():
     user = get_current_user()
@@ -316,4 +332,9 @@ def admin():
     else:
         context['entry_count'] = LedgerBlock.objects(organization_id=organization).count()
         context['checkpoint_file'] = Config.LEDGER_CHECKPOINT_FILE
+        context['deletions'] = list(LedgerBlock.objects(organization_id=organization, event='paper_deleted')
+                                    .order_by('-seq')[:100])
+        involved = {entry.actor_id for entry in context['deletions']} \
+            | {entry.data.get('author') for entry in context['deletions']}
+        context['names'] = {str(person.id): person.name for person in User.objects(id__in=list(involved))}
     return render_template('admin.html', **context)

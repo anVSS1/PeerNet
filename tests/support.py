@@ -238,6 +238,7 @@ class AppTestCase(unittest.TestCase):
         if user:
             with client.session_transaction() as session:
                 session['user_id'] = str(user.id)
+                session['version'] = User.objects(id=user.id).first().session_version
         return client
 
     def upload(self, client, data=None, name='paper.pdf', panel=PANEL, url='/api/papers', **fields):

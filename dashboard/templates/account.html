@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}Your account · PeerNet{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Your account</h1></div>
+<section class="sheet" style="max-width:32rem">
+  <dl class="facts"><dt>Name</dt><dd>{{ me.name }}</dd><dt>Email</dt><dd>{{ me.email }}</dd></dl>
+</section>
+<section class="sheet" style="max-width:32rem"><h2>Change your password</h2>
+  {% if me.password_hash %}
+  <form data-post="/api/auth/password">
+    <input type="text" name="username" value="{{ me.username }}" autocomplete="username" hidden>
+    <div class="field"><label for="current">Current password</label><input type="password" id="current" name="current" autocomplete="current-password" required></div>
+    <div class="field"><label for="password">New password</label><p class="hint" id="password-hint">At least 10 characters, with a number or symbol.</p><input type="password" id="password" name="password" autocomplete="new-password" minlength="10" aria-describedby="password-hint" required></div>
+    <button type="submit">Change password</button>
+    <p class="form-error" role="alert"></p>
+  </form>
+  {% else %}<p>You sign in with your university account. Change your password there.</p>{% endif %}
+</section>
+{% endblock %}

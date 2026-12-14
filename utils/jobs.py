@@ -3,11 +3,17 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
+from config import Config
+
 logger = logging.getLogger(__name__)
 
 RUN_INLINE = False  # tests set this to run jobs immediately
-_reading = ThreadPoolExecutor(max_workers=2, thread_name_prefix='reading')
-_reviewing = ThreadPoolExecutor(max_workers=2, thread_name_prefix='reviewing')
+# Work beyond these numbers waits in line.
+_pools = {
+    'reading': ThreadPoolExecutor(max_workers=Config.PAPERS_AT_ONCE, thread_name_prefix='reading'),
+    'reviewing': ThreadPoolExecutor(max_workers=Config.PAPERS_AT_ONCE, thread_name_prefix='reviewing'),
+    'mail': ThreadPoolExecutor(max_workers=1, thread_name_prefix='mail'),
+}
 
 
 def _guard(function, args):
@@ -21,7 +27,7 @@ def start(kind: str, function, *args) -> None:
     if RUN_INLINE:
         _guard(function, args)
     else:
-        (_reading if kind == 'reading' else _reviewing).submit(_guard, function, args)
+        _pools[kind].submit(_guard, function, args)
 
 
 def recover_after_restart() -> None:

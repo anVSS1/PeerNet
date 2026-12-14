@@ -6,9 +6,11 @@ import re
 from flask import Blueprint, current_app, flash, jsonify, redirect, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from config import Config
 from models.users import User
-from utils import ledger
+from utils import jobs, ledger, mailer, passwords
 from utils.access_control import is_organization_admin
+from utils.auth_middleware import get_current_user, require_auth
 from utils.logger import get_logger
 from utils.security import AttemptLimiter
 
@@ -20,21 +22,15 @@ logger = get_logger(__name__)
 _per_account = AttemptLimiter(8)
 _per_address = AttemptLimiter(150)
 _registrations = AttemptLimiter(30)
+_links_per_email = AttemptLimiter(3)
+_links_per_address = AttemptLimiter(60)
 # Checked when the account does not exist, so both cases take the same time.
 _NO_ACCOUNT = generate_password_hash('no such account')
 
 
-def _password_problem(password: str):
-    if len(password) < 10:
-        return 'The password needs at least 10 characters.'
-    if not re.search(r'[A-Za-z]', password) or not re.search(r'[^A-Za-z]', password):
-        return 'Use letters and at least one number or symbol in the password.'
-    return None
-
-
 def _sign_in(user) -> None:
     session.clear()  # a session from before signing in must not survive
-    session['user_id'] = str(user.id)
+    session['user_id'], session['version'] = str(user.id), user.session_version
 
 
 @auth_bp.route('/register', methods=['POST'])
@@ -55,7 +51,7 @@ def register():
     values['email'] = values['email'].lower()
     if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', values['email']):
         return jsonify({'error': 'Please give a valid email address.'}), 400
-    problem = _password_problem(password)
+    problem = passwords.password_problem(password)
     if problem:
         return jsonify({'error': problem}), 400
     if User.objects(username=values['username']).first() or User.objects(email=values['email']).first():
@@ -96,6 +92,70 @@ def login():
 @auth_bp.route('/logout', methods=['POST'])
 def logout():
     session.clear()
+    return jsonify({'ok': True})
+
+
+# ── Passwords of local accounts ───────────────────────────────────
+def _text(data, name):
+    value = data.get(name) if isinstance(data, dict) else None
+    return value if isinstance(value, str) else ''
+
+
+@auth_bp.route('/password', methods=['POST'])
+@require_auth
+def change_password():
+    user = get_current_user()
+    data = request.get_json(silent=True)
+    if not user.password_hash:
+        return jsonify({'error': 'You sign in with your university account, so there is no password here.'}), 409
+    key = f'change|{user.id}'
+    if _per_account.blocked(key):
+        return jsonify({'error': 'Too many attempts. Please wait 15 minutes and try again.'}), 429
+    if not user.check_password(_text(data, 'current')):
+        _per_account.add(key)
+        return jsonify({'error': 'Your current password is not correct.'}), 400
+    problem = passwords.password_problem(_text(data, 'password'))
+    if problem:
+        return jsonify({'error': problem}), 400
+    _per_account.clear(key)
+    passwords.change(user, _text(data, 'password'), 'own')
+    _sign_in(user)
+    flash('Your password was changed. Other devices were signed out.', 'good')
+    return jsonify({'ok': True})
+
+
+@auth_bp.route('/forgot', methods=['POST'])
+def forgot_password():
+    if not mailer.is_set_up():
+        return jsonify({'error': 'Please ask your administrator for a password link.'}), 409
+    email = _text(request.get_json(silent=True), 'email').strip().lower()
+    if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+        return jsonify({'error': 'Please give a valid email address.'}), 400
+    if _links_per_address.blocked(request.remote_addr):
+        return jsonify({'error': 'Too many attempts. Please wait 15 minutes and try again.'}), 429
+    _links_per_address.add(request.remote_addr)
+    if not _links_per_email.blocked(email):
+        _links_per_email.add(email)
+        jobs.start('mail', passwords.email_link, email)
+    # The same answer for every address, so nobody can find out who has an account.
+    flash('If this address has a PeerNet password, a link is on its way. '
+          f'It works for {Config.PASSWORD_LINK_MINUTES} minutes.', 'info')
+    return jsonify({'ok': True})
+
+
+@auth_bp.route('/reset', methods=['POST'])
+def reset_password():
+    data = request.get_json(silent=True)
+    problem = passwords.password_problem(_text(data, 'password'))
+    if problem:
+        return jsonify({'error': problem}), 400
+    user = passwords.use_link(_text(data, 'token'), _text(data, 'password'))
+    if user is None:
+        return jsonify({'error': 'This link was already used or is too old. Please ask for a new one.'}), 400
+    for name in (user.username, user.email):
+        _per_account.clear(f'{request.remote_addr}|{name.lower()}')
+    session.clear()
+    flash('Your new password is saved. Please sign in.', 'good')
     return jsonify({'ok': True})
 
 
@@ -155,6 +215,7 @@ def sso_callback():
         # First university sign-in for this address: whoever set a local password before
         # did not prove they own it. Administrators keep theirs for emergencies.
         user.password_hash = None
+        user.end_sessions()
     user.oidc_issuer, user.oidc_subject = issuer, subject
     user.full_name = (claims.get('name') or user.full_name or '')[:100] or None
     if email in config['OIDC_ADMIN_EMAILS'] and not is_organization_admin(user):

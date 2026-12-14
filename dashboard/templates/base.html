@@ -26,12 +26,12 @@
       <a href="{{ url_for('dashboard.statistics') }}" {% if here == 'dashboard.statistics' %}aria-current="page"{% endif %}>Statistics</a>
       {% if is_admin %}<a href="{{ url_for('dashboard.admin') }}" {% if here == 'dashboard.admin' %}aria-current="page"{% endif %}>Administration</a>{% endif %}
     </nav>
-    <div class="who"><span>{{ me.name }}</span><button class="link" data-action="/api/auth/logout" data-go="/login">Sign out</button></div>
+    <div class="who"><a href="{{ url_for('dashboard.account') }}" title="Your account" {% if here == 'dashboard.account' %}aria-current="page"{% endif %}><span>{{ me.name }}</span><span class="short">Account</span></a><button class="link" data-action="/api/auth/logout" data-go="/login">Sign out</button></div>
   </div>
 </header>
 <main class="page" id="main">
   {% for category, message in get_flashed_messages(with_categories=true) %}
-  <div class="note {{ 'bad' if category == 'error' else 'info' }}" role="status">{{ message }}</div>
+  <div class="note {{ {'error': 'bad', 'good': 'good'}.get(category, 'info') }}" role="status">{{ message }}</div>
   {% endfor %}
   {% block content %}{% endblock %}
 </main>

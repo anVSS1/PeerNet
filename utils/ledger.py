@@ -19,7 +19,7 @@ import json
 import os
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -234,20 +234,35 @@ def has_signed_admin_role(person) -> bool:
 
 
 # ── Checking ──────────────────────────────────────────────────────
-def _check_block(block, public_key, checkpoints: Dict[int, str]) -> List[str]:
-    problems = []
-    if block.hash != _block_hash(block):
-        problems.append('this entry was changed after it was written')
+def _is_signed(block, public_key) -> bool:
     try:
         public_key.verify(bytes.fromhex(block.signature or ''), bytes.fromhex(block.hash or ''))
     except (InvalidSignature, ValueError):
+        return False
+    return True
+
+
+def _deleted_papers(organization_id: str, public_key) -> Set[str]:
+    """Papers an administrator deleted in PeerNet. Only a genuine signed entry counts."""
+    from models.ledger_blocks import LedgerBlock
+    return {block.paper_id for block in LedgerBlock.objects(organization_id=organization_id, event='paper_deleted')
+            if block.hash == _block_hash(block) and _is_signed(block, public_key)}
+
+
+def _check_block(block, public_key, checkpoints: Dict[int, str], deleted: Iterable[str] = ()) -> List[str]:
+    problems = []
+    if block.hash != _block_hash(block):
+        problems.append('this entry was changed after it was written')
+    if not _is_signed(block, public_key):
         problems.append("this entry does not carry PeerNet's signature")
     if block.seq in checkpoints and checkpoints[block.seq] != block.hash:
         problems.append('this entry differs from the checkpoint file')
     if block.record_type:
         record = _model_for(block.record_type).objects(id=block.record_id).first()
         name = RECORD_NAMES[block.record_type]
-        if record is None:
+        if record is None and block.paper_id in deleted:
+            pass  # removed together with its paper, and that was recorded
+        elif record is None:
             problems.append(f'the {name} it describes was deleted')
         elif record_fingerprint(block.record_type, record) != block.record_hash:
             problems.append(f'the {name} was changed after it was recorded')
@@ -257,6 +272,8 @@ def _check_block(block, public_key, checkpoints: Dict[int, str]) -> List[str]:
 def _check_paper_state(paper, blocks) -> List[str]:
     """Things that exist in the database without (or against) a ledger entry."""
     from models.papers import DECIDED
+    if any(block.event == 'paper_deleted' for block in blocks):
+        return ['this paper was recorded as deleted but is still here']
     problems = []
     recorded = {(block.record_type, block.record_id) for block in blocks if block.record_type}
     for record_type, name in RECORD_NAMES.items():
@@ -305,6 +322,7 @@ def verify_all(organization_id: Optional[str] = None, checkpoint_file: Optional[
     organization_id = organization_id or Config.ORGANIZATION_ID
     public_key = _signing_key().public_key()
     checkpoints = read_checkpoints(organization_id, checkpoint_file)
+    deleted = _deleted_papers(organization_id, public_key)
     errors: List[dict] = []
     previous_hash, expected, by_paper = GENESIS, 1, {}
     signed_roles: Dict[str, dict] = {}
@@ -315,7 +333,7 @@ def verify_all(organization_id: Optional[str] = None, checkpoint_file: Optional[
             errors.append({'seq': block.seq, 'problem': 'the link to the entry before it is broken',
                            'paper_id': block.paper_id})
         errors += [{'seq': block.seq, 'problem': problem, 'paper_id': block.paper_id}
-                   for problem in _check_block(block, public_key, checkpoints)]
+                   for problem in _check_block(block, public_key, checkpoints, deleted)]
         by_paper.setdefault(block.paper_id, []).append(block)
         if block.event == 'person_changed':
             signed_roles.setdefault(block.data.get('person'), {}).update(block.data)

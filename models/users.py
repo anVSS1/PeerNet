@@ -15,7 +15,7 @@ Methods:
 - check_password(): Verify password hash
 '''
 
-from mongoengine import Document, StringField, EmailField, DateTimeField, BooleanField, DictField
+from mongoengine import Document, StringField, EmailField, DateTimeField, BooleanField, DictField, IntField
 from utils.clock import now
 from werkzeug.security import generate_password_hash, check_password_hash
 from config import Config
@@ -25,6 +25,9 @@ class User(Document):
     full_name = StringField(max_length=100)
     email = EmailField(required=True, unique=True)
     password_hash = StringField()
+    session_version = IntField(default=0)  # a new password ends every earlier session
+    reset_hash = StringField()  # fingerprint of the newest password link
+    reset_expires = DateTimeField()
     oidc_issuer = StringField()
     oidc_subject = StringField()
     organization_id = StringField(default=Config.ORGANIZATION_ID, required=True)
@@ -50,6 +53,10 @@ class User(Document):
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
+        self.end_sessions()
+
+    def end_sessions(self):
+        self.session_version = (self.session_version or 0) + 1
     
     def check_password(self, password):
         return bool(self.password_hash and check_password_hash(self.password_hash, password))

@@ -17,7 +17,8 @@ def get_current_user():
         user = User.objects(id=user_id).first()
     except Exception:
         return None
-    user = user if user and getattr(user, 'is_active', False) else None
+    if not user or not user.is_active or session.get('version') != user.session_version:
+        user = None
     g.current_user_id, g.current_user = user_id, user
     return user
 

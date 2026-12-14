@@ -4,10 +4,11 @@ STATUS = {
     'processing': 'Being read', 'error': 'Could not be read', 'held': 'On hold', 'ready': 'Ready for review',
     'reviewing': 'AI review running', 'reviewed': 'AI review done', 'submitted': 'With supervisor',
     'accepted': 'Accepted', 'changes_requested': 'Changes requested', 'rejected': 'Rejected',
+    'deleting': 'Being deleted',
 }
 STATUS_TONE = {
     'error': 'bad', 'held': 'warn', 'accepted': 'good', 'changes_requested': 'warn', 'rejected': 'bad',
-    'processing': 'busy', 'reviewing': 'busy', 'submitted': 'info', 'reviewed': 'info',
+    'processing': 'busy', 'reviewing': 'busy', 'submitted': 'info', 'reviewed': 'info', 'deleting': 'bad',
 }
 RECOMMENDATION = {
     'ready': 'Ready to submit', 'minor_changes': 'Small changes first', 'major_changes': 'Major changes first',
@@ -22,4 +23,6 @@ EVENT = {
     'review_stopped': 'AI review stopped', 'review_failed': 'AI review failed', 'ai_review': 'AI reviewer finished',
     'ai_assessment': 'AI assessment written', 'submitted_to_supervisor': 'Handed to the supervisor',
     'withdrawn': 'Taken back by the author', 'decision': 'Supervisor decided', 'person_changed': "A person's role changed",
+    'paper_deleted': 'Paper deleted by an administrator', 'password_changed': 'Password changed',
+    'password_link_created': 'Password link made by an administrator',
 }

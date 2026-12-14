@@ -4,7 +4,7 @@
 <main class="entry"><div class="entry-box">
   <span class="brand">PeerNet</span>
   <p>Paper review inside {{ organization_name or 'your organization' }}, before you submit.</p>
-  {% for category, message in get_flashed_messages(with_categories=true) %}<div class="note bad" role="alert">{{ message }}</div>{% endfor %}
+  {% for category, message in get_flashed_messages(with_categories=true) %}<div class="note {{ category if category in ('good', 'info') else 'bad' }}" role="alert">{{ message }}</div>{% endfor %}
   <div class="sheet">
     {% if sso %}
     <a class="button wide" href="{{ url_for('auth.sso_login') }}">Sign in with your university account</a>
@@ -15,6 +15,7 @@
       <div class="field"><label for="password">Password</label><input type="password" id="password" name="password" autocomplete="current-password" required></div>
       <button type="submit" class="wide">Sign in</button>
       <p class="form-error" role="alert"></p>
+      <p style="margin:1rem 0 0"><a href="{{ url_for('dashboard.forgot_page') }}">Forgot your password?</a></p>
     </form>
     {% if sso %}</details>{% endif %}
   </div>

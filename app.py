@@ -52,6 +52,10 @@ def create_app(config_class=Config):
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
                       SESSION_COOKIE_SECURE=not app.config['DEBUG'])
 
+    from utils.mailer import settings_problem
+    if settings_problem():
+        raise RuntimeError(settings_problem())
+
     if app.config['TRUST_PROXY']:
         from werkzeug.middleware.proxy_fix import ProxyFix
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
@@ -157,6 +161,19 @@ def register_commands(app):
         click.echo(f"{result['entries']} entries checked against {result['checkpoints']} checkpoints: "
                    + ('nothing was changed.' if result['valid'] else f"{len(result['errors'])} problems found."))
         sys.exit(0 if result['valid'] else 1)
+
+    @app.cli.command('check-mail')
+    @click.argument('address')
+    def check_mail(address):
+        """Send a test message to ADDRESS through your mail server."""
+        from utils import mailer
+        if not mailer.is_set_up():
+            raise click.ClickException('Email is not set up. Fill in SMTP_HOST, MAIL_FROM and PUBLIC_URL.')
+        try:
+            mailer.deliver(address, 'Test message', 'Email from PeerNet works.')
+        except OSError as exc:  # also covers every error of the mail server
+            raise click.ClickException(f'The mail server did not accept the message: {exc}')
+        click.echo('Sent.')
 
     @app.cli.command('check-models')
     def check_models():

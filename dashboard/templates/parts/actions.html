@@ -63,3 +63,12 @@
     {% if paper.reading_notes %}<dt>How it was read</dt>{% for note in paper.reading_notes %}<dd>{{ note }}</dd>{% endfor %}{% endif %}
   </dl>
 </section>
+{% if is_admin and paper.status not in ('processing', 'reviewing') %}
+<section class="sheet"><details {% if paper.status == 'deleting' %}open{% endif %}><summary>Delete this paper</summary>
+  <p>This removes the file, every version, the reviews and the decisions. It cannot be undone. The signed record keeps who deleted it, when and why.</p>
+  <form data-post="/api/admin/papers/{{ paper.paper_id }}/delete" data-go="/papers" data-confirm="Delete this paper for good?">
+    <div class="field"><label for="delete-reason">Reason</label><p class="hint" id="delete-hint">The reason stays in the record, so leave out the title and content.</p><textarea id="delete-reason" name="reason" rows="2" minlength="10" maxlength="500" aria-describedby="delete-hint" required></textarea></div>
+    <button type="submit" class="plain">Delete for good</button><p class="form-error" role="alert"></p>
+  </form></details>
+</section>
+{% endif %}

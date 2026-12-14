@@ -30,7 +30,7 @@ from models.human_decisions import HumanDecision
 from models.ledger_blocks import LedgerBlock
 from models.paper_versions import PaperVersion
 from models.papers import DECIDED, Paper
-from utils import ledger
+from utils import ledger, mailer
 from utils.access_control import (find_paper, is_assigned_supervisor, is_organization_admin, is_owner,
                                   supervisors_for)
 from utils.assessment_jobs import build_panel, cancel_review, start_review
@@ -137,6 +137,8 @@ def add_version(paper_id):
         return _error('Only the author can upload a new version.', 403)
     if paper.status in BUSY:
         return _error('Please wait until the current work on this paper is finished.', 409)
+    if paper.status == 'deleting':
+        return _error('An administrator is deleting this paper.', 409)
     if paper.status == 'held':
         return _error('An administrator has to look at this paper first.', 409)
     if paper.status == 'submitted':
@@ -148,7 +150,10 @@ def add_version(paper_id):
         return _error(str(exc))
     if not PaperVersion.objects(paper_id=paper_id).first():
         return _error('This paper was never read. Please add it again as a new paper.', 409)
-    start_version(paper, user, job, panel)
+    try:
+        start_version(paper, user, job, panel)
+    except ValueError as exc:
+        return _error(str(exc), 409)
     return jsonify({'ok': True}), 202
 
 
@@ -208,6 +213,7 @@ def submit(paper_id):
     ledger.append('submitted_to_supervisor', paper_id, user.id,
                   {'version': paper.current_version, 'supervisor': supervisor.name,
                    'supervisor_id': str(supervisor.id)}, organization_id=paper.organization_id)
+    mailer.paper_waiting(supervisor, paper_id)
     return jsonify({'status': 'submitted'})
 
 
@@ -255,6 +261,7 @@ def decide(paper_id):
         supervisor_id=str(user.id), supervisor_name=user.name, decision=decision, feedback=feedback[:10000]).save()
     ledger.append('decision', paper_id, user.id, {'version': paper.current_version, 'decision': decision},
                   'human_decision', record, paper.organization_id)
+    mailer.decision_made(paper.user_id, paper_id)
     return jsonify({'decision': record.to_dict()}), 201
 
 
@@ -274,13 +281,13 @@ def decide_similarity(paper_id):
     reason = data.get('reason').strip() if isinstance(data.get('reason'), str) else ''
     if action not in ('clear', 'reject') or len(reason) < 10:
         return _error('Choose clear or reject, and give a reason of at least 10 characters.')
-    if paper.status != 'held':
+    panel = [dict(member) for member in paper.pending_panel or []]
+    if not Paper.objects(paper_id=paper_id, status='held').update(
+            set__similarity_status='cleared' if action == 'clear' else 'rejected',
+            set__status='ready' if action == 'clear' else 'error',
+            set__status_message=None if action == 'clear' else f'Stopped by an administrator: {reason}',
+            set__pending_panel=[], set__updated_at=now()):
         return _error('This paper is not on hold.', 409)
-    paper.similarity_status = 'cleared' if action == 'clear' else 'rejected'
-    paper.status = 'ready' if action == 'clear' else 'error'
-    paper.status_message = None if action == 'clear' else f'Stopped by an administrator: {reason}'
-    panel, paper.pending_panel = [dict(member) for member in paper.pending_panel or []], []
-    paper.save()
     ledger.append('similarity_decision', paper_id, user.id, {'action': action, 'reason': reason},
                   organization_id=paper.organization_id)
     if action == 'clear' and panel:

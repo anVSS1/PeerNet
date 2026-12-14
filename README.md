@@ -1,6 +1,6 @@
 # PeerNet
 
-**Version 4.0.0** · [What changed](CHANGELOG.md) · MIT License
+**Version 4.1.0** · [What changed](CHANGELOG.md) · MIT License
 
 Private paper review before you submit. A researcher uploads a draft, a panel of AI reviewers reads it and says what to
 fix, and the supervisor decides. Everything runs on the organization's own servers: the website, the database and the AI
@@ -33,6 +33,8 @@ The AI gives advice. It never accepts or rejects a paper, and it cannot predict 
 | Version 2 compared with version 1 | Ready-made reviewers and your own |
 | ![Hidden text found](docs/screenshots/pages/15-held-for-similarity.png) | ![Signed record](docs/screenshots/pages/10-record.png) |
 | A copied paper with hidden instructions to the AI | The signed record of a paper |
+| ![Creating a password link](docs/screenshots/pages/24-password-link.png) | ![Deleted papers](docs/screenshots/pages/26-deleted-papers.png) |
+| An administrator creates a password link | Deleted papers stay in the signed record |
 
 More in [docs/screenshots/pages](docs/screenshots/pages). The paper, the people and the review texts in these pictures
 are made up.
@@ -50,6 +52,7 @@ are made up.
 | The combined score drifts away from the reviews | It must lie between the lowest and highest reviewer score. |
 | Somebody makes themselves administrator in the database | The role only works with a signed entry, so editing the database has no effect. |
 | Two people upload the same text | The second paper is held until an administrator has looked at it. |
+| A paper is deleted in secret | Only administrators can delete, with a reason that stays in the signed record. A paper removed directly in the database is reported by the check. |
 
 The record shows that something was changed. It cannot prevent the change, and it does not help if one person controls
 the database, the signing key and every copy of the checkpoint file. Copy `data/ledger/checkpoints.jsonl` to another
@@ -139,6 +142,9 @@ every paper of the organization, but only the chosen supervisor can decide on on
 | A checkbox under **Administration, People** | Everybody after that |
 | Their address in `OIDC_ADMIN_EMAILS` | With university sign-in, where the university has confirmed the address. To take the role away, remove the address there first. |
 
+Administrators can also delete a paper (on its page, with a reason) and create a link for somebody who forgot their
+password (under **People**). Both are written to the signed record.
+
 For real use, choose university sign-in: passwords and two-step sign-in are then handled by the university. There is no
 list of administrator emails for local accounts, because anybody could sign up with an address from that list.
 
@@ -146,6 +152,18 @@ list of administrator emails for local accounts, because anybody could sign up w
 
 1. Open **Administration, People** and give professors the supervisor role. They then appear in the authors' list.
 2. Open **AI models** and check that every model is ready.
+
+### Email (optional)
+
+PeerNet can send short messages through the organization's own mail server: a link for a forgotten password, "a paper
+is waiting" to the supervisor, and "there is a decision" to the author. They never hold a title or text of a paper.
+Fill in `PUBLIC_URL`, `MAIL_FROM` and the `SMTP_` settings in `.env`, then run `check-mail`. Without email everything
+else works, and administrators create the password links.
+
+### Limits for your server
+
+`PAPERS_AT_ONCE` and `AI_MAX_PARALLEL` (reviewers at once for each paper) decide how much the model server has to do at
+the same time. Other papers wait in line. Start low, and raise them after trying it on your server.
 
 ## Try it without a GPU
 
@@ -159,6 +177,7 @@ while this mode is on.
 |---|---|
 | `flask --app app create-admin` | Creates an administrator, or makes an existing person one |
 | `flask --app app check-models` | Shows which models are ready |
+| `flask --app app check-mail you@uni.edu` | Sends a test message through your mail server |
 | `flask --app app check-record` | Checks the whole signed record |
 | `flask --app app check-record --checkpoints copy.jsonl` | The same, against a copy kept on another machine |
 

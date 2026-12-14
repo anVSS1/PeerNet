@@ -1,5 +1,20 @@
 # Changes
 
+## 4.1.0 (December 2026)
+
+**New**
+- People can change their password, and reset a forgotten one with a link that works once. The link is made on the
+  server. Without email, an administrator creates it.
+- Administrators can delete a paper for good. The signed record keeps who did it, when and why.
+- Optional emails through the organization's own mail server: to the supervisor when a paper arrives, and to the author
+  when there is a decision. They hold only a link.
+- `PAPERS_AT_ONCE` sets how many papers are worked on at the same time.
+
+**Better**
+- A new password signs out all other devices.
+
+Everybody has to sign in again once after this update.
+
 ## 4.0.0 (December 2026)
 
 PeerNet is now a private workspace that runs completely on an organization's own servers. Most of it was rewritten.

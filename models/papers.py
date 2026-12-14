@@ -14,8 +14,9 @@ from utils.clock import now
 # reviewed           the AI assessment is done
 # submitted          waiting for the supervisor
 # accepted / changes_requested / rejected    the supervisor's decision
+# deleting           an administrator is removing it; only seen if that was interrupted
 PAPER_STATUSES = ('processing', 'error', 'held', 'ready', 'reviewing', 'reviewed',
-                  'submitted', 'accepted', 'changes_requested', 'rejected')
+                  'submitted', 'accepted', 'changes_requested', 'rejected', 'deleting')
 DECIDED = ('accepted', 'changes_requested', 'rejected')
 
 

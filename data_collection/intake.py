@@ -23,6 +23,7 @@ from models.human_decisions import HumanDecision
 from models.paper_versions import PaperVersion
 from models.papers import Paper
 from utils import jobs, ledger
+from utils.clock import now
 
 logger = logging.getLogger(__name__)
 BUSY = ('processing', 'reviewing')
@@ -81,8 +82,10 @@ def start_paper(user, job: Dict[str, Any], panel: List[dict], supervisor_id: Opt
 
 def start_version(paper: Paper, user, job: Dict[str, Any], panel: List[dict]) -> None:
     previous = paper.status
-    paper.status, paper.status_message, paper.pending_panel = 'processing', 'Waiting to be read', panel
-    paper.save()
+    if not Paper.objects(paper_id=paper.paper_id, status=previous).update(
+            set__status='processing', set__status_message='Waiting to be read', set__pending_panel=panel,
+            set__updated_at=now()):
+        raise ValueError('This paper was changed a moment ago. Please reload the page and try again.')
     jobs.start('reading', _read, paper.paper_id, job, str(user.id), previous)
 
 
