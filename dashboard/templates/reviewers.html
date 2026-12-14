@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% block title %}AI reviewers · PeerNet{% endblock %}
+{% macro card(person, mine) %}
+{% set values = person.traits or person %}
+<article class="sheet">
+  <h2>{{ person.name }}</h2>
+  <p class="quiet">{{ expertise[person.expertise][0] }}</p>
+  {% if person.description or person.instructions %}<p>{{ person.description or person.instructions }}</p>{% endif %}
+  <div class="traits">
+    {% for key, trait in traits.items() %}{% set percent = (values[key] * 100) | round | int %}
+    <span>{{ trait.label }}</span><div class="meter" role="img" aria-label="{{ percent }} percent"><span style="width: {{ percent }}%"></span></div>
+    {% endfor %}
+  </div>
+  <div class="row" style="margin-top:auto">
+    {% if mine %}
+    <button class="link" data-build='{{ person | tojson }}' data-id="{{ person.id }}">Change</button>
+    <button class="link danger" data-action="/api/reviewers/{{ person.id }}" data-method="DELETE" data-confirm="Delete this reviewer? Finished reviews stay as they are.">Delete</button>
+    {% else %}
+    <button class="link" data-build='{{ person | tojson }}' data-copy>Copy and adjust</button>
+    {% endif %}
+  </div>
+</article>
+{% endmacro %}
+
+{% block content %}
+<div class="page-head">
+  <div><h1>AI reviewers</h1>
+    <p>Each one reads your paper with its own focus. Their character changes what they look for and how they write. It never changes the scoring scale, so a 7 from a strict reviewer means the same as a 7 from a gentle one.</p></div>
+  <button data-build="{}">Make a reviewer</button>
+</div>
+{% if custom %}
+<h2 style="margin-bottom:1rem">Yours</h2>
+<div class="personas" style="margin-bottom:2.4rem">{% for person in custom %}{{ card(person, true) }}{% endfor %}</div>
+<h2 style="margin-bottom:1rem">Included</h2>
+{% endif %}
+<div class="personas">{% for person in presets %}{{ card(person, false) }}{% endfor %}</div>
+
+<dialog id="builder" aria-labelledby="builder-title">
+  <h2 id="builder-title">New reviewer</h2>
+  <form>
+    <div class="field"><label for="r-name">Name</label><input type="text" id="r-name" name="name" maxlength="60" required></div>
+    <div class="field"><label for="r-expertise">Main area</label><select id="r-expertise" name="expertise">{% for key, area in expertise.items() %}<option value="{{ key }}">{{ area[0] }}</option>{% endfor %}</select></div>
+    {% for key, trait in traits.items() %}
+    <div class="slider"><label for="t-{{ key }}">{{ trait.label }}</label><input type="range" id="t-{{ key }}" name="{{ key }}" min="0" max="100" step="5" value="50"><div class="ends"><span>{{ trait.low }}</span><span>{{ trait.high }}</span></div></div>
+    {% endfor %}
+    <div class="field"><label for="r-instructions">Anything else to look at?</label><p class="hint">Optional. Your supervisor can see this.</p><textarea id="r-instructions" name="instructions" rows="2" maxlength="600"></textarea></div>
+    <p class="label">What the AI will be told</p>
+    <p class="instructions" aria-live="polite"></p>
+    <div class="row" style="margin-top:1.4rem"><button type="submit">Save reviewer</button><button type="button" class="plain" data-close>Cancel</button></div>
+    <p class="form-error" role="alert"></p>
+  </form>
+</dialog>
+{% endblock %}

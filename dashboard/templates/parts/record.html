@@ -1,0 +1,25 @@
+{% if check.valid %}
+<div class="note good"><b>Nothing was changed.</b> Every version, review and decision of this paper matches its signed entry.</div>
+{% else %}
+<div class="note bad"><b>Something was changed outside PeerNet.</b> Do not rely on the results of this paper until an administrator has looked at it.
+  <ul class="plain-list" style="margin-top:.5rem">{% for error in check.errors %}<li>{% if error.seq %}Entry {{ error.seq }}: {% endif %}{{ error.problem }}.</li>{% endfor %}</ul></div>
+{% endif %}
+<section class="sheet table-wrap">
+  <table>
+    <thead><tr><th>Entry</th><th>When</th><th>What</th><th>Who</th><th>Fingerprint</th></tr></thead>
+    <tbody>
+    {% for entry in entries %}
+      {% set broken = check.errors | selectattr('seq', 'equalto', entry.seq) | list %}
+      <tr>
+        <td>{{ entry.seq }}</td>
+        <td style="white-space:nowrap">{{ entry.timestamp | moment }}</td>
+        <td>{{ labels.EVENT.get(entry.event, entry.event) }}{% if entry.data.get('reviewer') %}: {{ entry.data.reviewer }}{% elif entry.data.get('supervisor') %}: {{ entry.data.supervisor }}{% elif entry.data.get('decision') %}: {{ labels.DECISION[entry.data.decision] | lower }}{% elif entry.event == 'version_added' %}: version {{ entry.data.version }}{% endif %}
+          {% if broken %}<div class="tag must">Does not match</div>{% endif %}</td>
+        <td>{{ people.get(entry.actor_id, 'PeerNet') }}</td>
+        <td><code title="{{ entry.hash }}">{{ entry.hash[:12] }}</code></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<p style="margin-top:1rem"><a href="{{ api }}/record" download="record.json">Download the signed record</a> <span class="quiet">to check it without PeerNet.</span></p>

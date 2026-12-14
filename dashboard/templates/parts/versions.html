@@ -1,0 +1,39 @@
+<section class="sheet table-wrap">
+  <table>
+    <thead><tr><th>Version</th><th>Saved</th><th>What changed</th>{% for label in CRITERIA.values() %}<th class="number">{{ label }}</th>{% endfor %}<th>Decision</th></tr></thead>
+    <tbody>
+    {% for version in versions %}
+      {% set result = version_scores.get(version.version_number) %}
+      {% set decision = version_decisions.get(version.version_number) %}
+      {% set older = version_scores.get(versions[loop.index].version_number) if not loop.last else none %}
+      <tr>
+        <td style="white-space:nowrap"><b>Version {{ version.version_number }}</b>
+          <div class="small">{% if version.file_name %}<a href="{{ api }}/files/{{ version.version_number }}" target="_blank" rel="noopener">File</a>&ensp;{% endif %}{% if result %}<a href="{{ url_for('dashboard.paper', paper_id=paper.paper_id, run=result.run_id) }}">Review</a>{% endif %}</div></td>
+        <td style="white-space:nowrap">{{ version.created_at | day }}</td>
+        <td style="min-width:13rem">{{ version.revision_notes or ('First version' if version.version_number == 1 else '–') }}</td>
+        {% for name in CRITERIA %}
+        <td class="number">{% if result %}{{ result.scores[name] | score }}{% if older %}{% set change = result.scores[name] - older.scores[name] %}{% if change | abs >= 0.05 %}<div class="small" style="color: var(--{{ 'green' if change > 0 else 'red' }})">{{ '%+.1f' | format(change) }}</div>{% endif %}{% endif %}{% else %}–{% endif %}</td>
+        {% endfor %}
+        <td>{% if decision %}{{ status(decision.decision, labels) }}{% else %}–{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<p class="quiet" style="margin:.9rem 0 1.5rem">AI scores vary a little from one review to the next. A change of half a point means little.</p>
+
+{% if changes %}
+{% set same = changes | rejectattr('changed') | list %}
+{% set edited = changes | selectattr('changed') | list %}
+<section class="sheet"><h2>What happened to the earlier remarks</h2>
+  <p class="quiet">PeerNet checks whether each criticized passage of version {{ versions[1].version_number }} is still there word for word in version {{ versions[0].version_number }}. An edited passage is not always a solved problem.</p>
+  <div class="halves" style="margin-top:1.2rem">
+    {% for title, rows, kind in (('Passage not changed', same, 'problem'), ('Passage edited or removed', edited, '')) %}
+    <div><h3>{{ title }} ({{ rows | length }})</h3>
+      {% for item in rows %}
+      <div class="remark {{ kind }}"><p><b>{{ item.point }}</b></p><blockquote>“{{ item.quote }}”</blockquote><p class="quiet">{{ item.reviewer }}{% if item.section %}, {{ item.section }}{% endif %}</p></div>
+      {% else %}<p class="quiet">None.</p>{% endfor %}</div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}

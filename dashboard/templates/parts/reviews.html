@@ -1,0 +1,24 @@
+{% for review in reviews %}
+<article class="sheet">
+  <div class="review-head">
+    <div><h2>{{ review.reviewer_name }}</h2><span class="quiet">{{ review.persona.expertise_label }}, {{ review.model }}</span></div>
+    <span><span class="score">{{ review.scores.overall | score }}</span> <span class="quiet">/ 10, {{ labels.RECOMMENDATION[review.recommendation] | lower }}</span></span>
+  </div>
+  {% if review.persona.instructions %}<p class="quiet">The author asked this reviewer to look at: {{ review.persona.instructions }}</p>{% endif %}
+  <div class="prose"><p>{{ review.summary }}</p></div>
+  {% for kind, items in (('problem', review.weaknesses), ('strength', review.strengths)) %}{% if items %}
+  <h3 style="margin-top:1.4rem">{{ 'Problems' if kind == 'problem' else 'Strengths' }}</h3>
+  {% for item in items %}
+  <div class="remark {{ kind }}">
+    <p><b>{{ item.point }}</b>{% if item.section or kind == 'problem' %} <span class="quiet">{{ item.section }}{% if kind == 'problem' %}{{ ', ' if item.section }}{{ item.severity }}{% endif %}</span>{% endif %}</p>
+    {% if item.quote %}<blockquote>“{{ item.quote }}”</blockquote>
+    {% if not item.quote_found %}<p class="tag should">This quote was not found in the paper. Treat this point with care.</p>{% endif %}{% endif %}
+    {% if item.why %}<p>{{ item.why }}</p>{% endif %}
+    {% if item.fix %}<p><b>How to fix it:</b> {{ item.fix }}</p>{% endif %}
+  </div>
+  {% endfor %}{% endif %}{% endfor %}
+  {% if review.questions %}<h3 style="margin-top:1.4rem">Questions to the author</h3><ul class="plain-list" style="margin-top:.5rem">{% for question in review.questions %}<li>{{ question }}</li>{% endfor %}</ul>{% endif %}
+  {% if review.uncertainty %}<p class="quiet" style="margin-top:1.2rem"><b>Not sure about:</b> {{ review.uncertainty }}</p>{% endif %}
+  <p class="quiet" style="margin-top:1rem">{% for name, label in CRITERIA.items() if name != 'overall' %}{{ label }} {{ review.scores[name] | score }}{{ ', ' if not loop.last }}{% endfor %}</p>
+</article>
+{% endfor %}

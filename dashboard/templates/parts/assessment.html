@@ -1,0 +1,62 @@
+<section class="sheet">
+  <div class="verdict">
+    <div class="big">{{ consensus.scores.overall | score }}<small> / 10</small></div>
+    <div><h2>{{ labels.RECOMMENDATION[consensus.recommendation] }}</h2>
+      <p class="quiet">Advice from {{ reviews | length }} AI reviewer{{ 's' if reviews | length != 1 }}. {{ consensus.score_reason or '' }}</p></div>
+  </div>
+  {% if consensus.written_by == 'statistics' %}
+  <div class="note warn">The model that combines the reviews did not answer, so the scores are plain averages and there is no combined text. Read the individual reviews, or start the review again.</div>
+  {% endif %}
+  <div class="prose">{% for part in consensus.assessment | paragraphs %}<p>{{ part }}</p>{% endfor %}</div>
+</section>
+
+<section class="sheet"><h2>Where the reviewers stand</h2>
+  <div class="dots">
+    {% for row in dots %}
+    <div class="dots-row"><span>{{ row.label }}</span>
+      <div class="dots-track">
+        {% for dot in row.dots %}
+        <span class="dot" tabindex="0" role="img" aria-label="{{ dot.names | join(' and ') }}: {{ dot.score | score }}" style="left: {{ ((dot.score - 1) / 9 * 100) | round(2) }}%" {% if dot.names | length > 1 %}data-count="{{ dot.names | length }}"{% endif %}><span class="tip">{{ dot.names | join(', ') }}: {{ dot.score | score }}</span></span>
+        {% endfor %}
+        {% if row.combined %}<span class="dot combined" style="left: {{ ((row.combined - 1) / 9 * 100) | round(2) }}%"><span class="tip">Panel: {{ row.combined | score }}</span></span>{% endif %}
+      </div>
+      <span class="dots-value">{{ row.combined | score }}</span></div>
+    {% endfor %}
+    <div class="dots-row" style="min-height:0"><span></span><div class="dots-axis"><span>1</span><span>10</span></div><span></span></div>
+  </div>
+  <div class="dots-key"><span><i class="bar"></i>Result of the panel</span><span><i></i>One reviewer (a number means several)</span></div>
+</section>
+
+{% if consensus.fixes %}
+<section class="sheet"><h2>What to change</h2>
+  <ol class="fixes">
+    {% for fix in consensus.fixes %}
+    <li><h3>{{ fix.problem }}</h3><p>{{ fix.fix }}</p>
+      <div class="fix-foot"><span class="tag {{ fix.priority }}">{{ labels.PRIORITY[fix.priority] }}</span>{% if fix.section %}<span>{{ fix.section }}</span>{% endif %}{% if fix.raised_by %}<span>Raised by {{ fix.raised_by | join(', ') }}</span>{% endif %}</div></li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+{% if consensus.strengths or consensus.limits %}
+<section class="sheet halves">
+  {% for title, items in (('Strengths', consensus.strengths), ('Limits', consensus.limits)) %}{% if items %}
+  <div><h2>{{ title }}</h2><ul class="plain-list" style="margin-top:.8rem">{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul></div>
+  {% endif %}{% endfor %}
+</section>
+{% endif %}
+
+{% if consensus.disagreements %}
+<section class="sheet"><h2>Where they disagreed</h2>
+  {% for item in consensus.disagreements %}
+  <div {% if not loop.first %}style="margin-top:1.2rem"{% endif %}><h3>{{ item.topic }}</h3><p>{{ item.positions }}</p><p class="quiet">{{ item.resolution }}</p></div>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if consensus.checks %}
+<section class="sheet"><h2>Checks on the AI itself</h2>
+  <p class="quiet">Found automatically, without AI. Keep these in mind when you read the reviews.</p>
+  <ul class="plain-list">{% for item in consensus.checks %}<li>{{ item.text }}</li>{% endfor %}</ul>
+</section>
+{% endif %}

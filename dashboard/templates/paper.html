@@ -1,0 +1,89 @@
+{% extends 'base.html' %}
+{% from 'parts/macros.html' import status, picker as panel_picker, source_fields, warnings %}
+{% block title %}{{ paper.title }} · PeerNet{% endblock %}
+{% set api = '/api/papers/' ~ paper.paper_id %}
+{% set here = url_for('dashboard.paper', paper_id=paper.paper_id) %}
+{% macro link(name, word) %}<a href="{{ url_for('dashboard.paper', paper_id=paper.paper_id, tab=name, run=consensus.run_id if consensus and request.args.get('run') else none) }}" {% if tab == name %}aria-current="page"{% endif %}>{{ word }}</a>{% endmacro %}
+
+{% block content %}
+<header class="paper-head">
+  <h1>{{ paper.title }}</h1>
+  <div class="meta">
+    {{ status(paper.status, labels) }}
+    <span>{{ paper.authors | join(', ') or author.name }}</span>
+    <span>Version {{ paper.current_version }}</span>
+    {% if version_file and version_file.file_name %}<a href="{{ api }}/files/{{ paper.current_version }}" target="_blank" rel="noopener">Open the original file</a>{% endif %}
+    {% if consensus %}<a href="{{ api }}/report">Download the report</a>{% endif %}
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Parts of this paper">
+  {{ link('assessment', 'Assessment') }}
+  {% if reviews %}{{ link('reviews', 'Individual reviews') }}{% endif %}
+  {% if version_file %}
+  {{ link('text', 'Annotated paper' if reviews else 'Text') }}
+  {{ link('versions', 'Versions') }}
+  {{ link('record', 'Record') }}
+  {% endif %}
+</nav>
+
+{% if consensus and consensus.version_number != paper.current_version and tab in ('assessment', 'reviews', 'text') %}
+<div class="note info">You are looking at the review of version {{ consensus.version_number }}.
+  {% if paper.status == 'reviewing' %}Version {{ paper.current_version }} is being reviewed now.{% elif not same_version_runs %}Version {{ paper.current_version }} has not been reviewed yet.{% else %}<a href="{{ here }}">Go to version {{ paper.current_version }}</a>{% endif %}</div>
+{% endif %}
+
+{% if tab == 'text' %}{% include 'parts/annotated.html' %}
+{% elif tab == 'versions' %}{% include 'parts/versions.html' %}
+{% elif tab == 'record' %}{% include 'parts/record.html' %}
+{% else %}
+<div class="columns {{ 'action-first' if can_decide or paper.status not in ('processing', 'reviewing', 'ready') }}">
+  <div>
+    {% if paper.status in ('processing', 'reviewing') %}{% include 'parts/waiting.html' %}{% endif %}
+    {% if paper.status == 'error' %}
+    <div class="note bad"><b>This paper stopped here.</b><br>{{ paper.status_message }}</div>
+    {% elif paper.status_message and paper.status != 'processing' %}
+    <div class="note warn">{{ paper.status_message }}</div>
+    {% endif %}
+    {% if paper.status == 'held' %}
+    <div class="note warn"><b>On hold.</b> {{ paper.similarity_note }} This is not an accusation. An administrator looks at it first, then the review continues.</div>
+    {% endif %}
+    {{ warnings(paper) }}
+    {% if run and run.status == 'failed' and run.version_number == paper.current_version and paper.status in ('ready', 'reviewed') %}
+    <div class="note bad"><b>The last review did not finish.</b><br>{{ run.error_message }}</div>
+    {% elif run and run.status == 'partial_failure' and consensus and run.run_id == consensus.run_id and run.error_message %}
+    <div class="note warn"><b>Not every reviewer finished.</b><br>{{ run.error_message }}</div>
+    {% endif %}
+
+    {% if tab == 'reviews' %}{% include 'parts/reviews.html' %}
+    {% elif consensus %}{% include 'parts/assessment.html' %}
+    {% elif paper.status == 'ready' %}
+    <div class="sheet empty"><h2>Ready for its first review</h2><p>The paper has been read. Choose the AI reviewers and start.</p>
+      {% if owner %}<button data-open="#start-review">Choose reviewers</button>{% endif %}</div>
+    {% endif %}
+  </div>
+  <aside>{% include 'parts/actions.html' %}</aside>
+</div>
+{% endif %}
+
+{% if owner and picker %}
+<dialog id="start-review" aria-labelledby="start-title">
+  <h2 id="start-title">Choose the AI reviewers</h2>
+  <form data-run="{{ api }}/runs" data-go="{{ here }}">
+    {{ panel_picker(picker) }}
+    <div class="row" style="margin-top:1.4rem"><button type="submit">Start the review</button><button type="button" class="plain" data-close>Cancel</button></div>
+    <p class="form-error" role="alert"></p>
+  </form>
+</dialog>
+<dialog id="new-version" aria-labelledby="version-title">
+  <h2 id="version-title">Upload version {{ paper.current_version + 1 }}</h2>
+  <form data-upload="{{ api }}/versions" data-go="{{ here }}">
+    {{ source_fields(lookup, picker.vision, new=false) }}
+    <div class="field"><label for="revision_notes">What did you change?</label><p class="hint">Optional. Your supervisor can read this.</p><textarea id="revision_notes" name="revision_notes" rows="3"></textarea></div>
+    <label class="choice"><input type="checkbox" name="review_now" checked> Start a new AI review right away</label>
+    {{ panel_picker(picker) }}
+    <div class="row" style="margin-top:1.4rem"><button type="submit">Upload</button><button type="button" class="plain" data-close>Cancel</button></div>
+    <p class="form-error" role="alert"></p>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}

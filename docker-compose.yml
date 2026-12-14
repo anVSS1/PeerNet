@@ -1,0 +1,50 @@
+services:
+  mongodb:
+    image: mongo:7.0
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - peernet_internal
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MONGODB_URI: ${MONGODB_URI:?Set a MongoDB URI in .env}
+      DEBUG: "False"
+      HOST: 0.0.0.0
+      PORT: 8000
+    # Lets the app reach Ollama or vLLM running on this machine:
+    # LOCAL_AI_BASE_URL=http://host.docker.internal:11434/v1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Uploaded papers, the signing key and the checkpoints of the record. Back this up.
+      - peernet_data:/app/data
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      - peernet_internal
+
+volumes:
+  mongodb_data:
+  peernet_data:
+
+networks:
+  peernet_internal:
+    driver: bridge

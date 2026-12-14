@@ -1,0 +1,39 @@
+{% macro status(code, labels) %}<span class="status {{ labels.STATUS_TONE.get(code, '') }}">{{ labels.STATUS.get(code, code) }}</span>{% endmacro %}
+
+{% macro picker(setup) %}
+<div class="picker">
+  {% if not setup.models_ready %}
+  <div class="note warn">{% if setup.models %}None of the AI models is available right now{% else %}No AI model is set up{% endif %}. You can still add the paper, but a review would fail until an administrator starts the model server.</div>
+  {% endif %}
+  <script type="application/json">{{ {'people': setup.people, 'models': setup.models, 'chosen': setup.chosen, 'minimum': setup.minimum, 'maximum': setup.maximum} | tojson }}</script>
+  <ul class="panel-list"></ul>
+  <p class="quiet panel-count" role="status"></p>
+  <p class="label">Add a reviewer</p>
+  <div class="add-reviewer">{% for person in setup.people %}<button type="button" class="plain" data-id="{{ person.id }}" title="{{ person.description }}">{{ person.name }}</button>{% endfor %}</div>
+  <p class="small" style="margin-top:.8rem"><a href="{{ url_for('dashboard.reviewers') }}">Make your own reviewer</a></p>
+</div>
+{% endmacro %}
+
+{% macro source_fields(lookup, vision, new=true) %}
+<div class="segments" role="radiogroup" aria-label="How to add the paper">
+  <label><input type="radio" name="kind" value="file" checked> PDF or LaTeX file</label>
+  <label><input type="radio" name="kind" value="text"> Paste the text</label>
+  {% if lookup and new %}<label><input type="radio" name="kind" value="id"> arXiv, DOI or PubMed</label>{% endif %}
+</div>
+<div data-kind="file" class="field">
+  <label class="drop" data-empty="Choose a file or drop it here" data-hint="PDF, .tex, or a .zip of your LaTeX project"><input type="file" name="file" accept=".pdf,.tex,.zip"><b>Choose a file or drop it here</b><span class="quiet">PDF, .tex, or a .zip of your LaTeX project</span></label>
+  {% if not vision %}<p class="hint" style="margin-top:.5rem">Scanned PDFs cannot be read on this server.</p>{% endif %}
+</div>
+{% if lookup and new %}<div data-kind="id" class="field" hidden><label for="identifier">Paper ID or link</label><p class="hint">For example 1706.03762 or 10.1038/s41586-021-03819-2. Only the ID leaves this server. For ResearchGate, use the DOI on its page.</p><input type="text" id="identifier" name="identifier"></div>{% endif %}
+<div class="field" data-kind="file text"><label for="title">Title</label><p class="hint" data-kind="file">Leave empty to take it from the file.</p><input type="text" id="title" name="title" maxlength="300"></div>
+<div data-kind="text" hidden>
+  <div class="field"><label for="abstract">Abstract</label><textarea id="abstract" name="abstract" rows="5"></textarea></div>
+  <div class="field"><label for="text">Full text</label><p class="hint">Optional. Put section titles on their own line.</p><textarea id="text" name="text" rows="10"></textarea></div>
+</div>
+{% endmacro %}
+
+{% macro warnings(paper) %}
+{% for warning in paper.integrity_warnings %}
+<div class="note {{ 'bad' if warning.kind == 'hidden_instruction' else 'warn' }}"><b>{{ 'Hidden instructions to the AI' if warning.kind == 'hidden_instruction' else 'Please check this passage' }}</b><br>{{ warning.text }}{% if warning.excerpt %}<blockquote>{{ warning.excerpt }}</blockquote>{% endif %}</div>
+{% endfor %}
+{% endmacro %}

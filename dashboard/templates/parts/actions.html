@@ -1,0 +1,65 @@
+{% set decision = decisions[0] if decisions else none %}
+{% if decision %}
+<section class="sheet"><h2>Supervisor's decision</h2>
+  <p>{{ status(decision.decision, labels) }}</p>
+  <p class="quiet">{{ decision.supervisor_name }}, {{ decision.created_at | day }}, on version {{ decision.version_number }}</p>
+  <div class="prose" style="font-size:1.05rem">{% for part in decision.feedback | paragraphs %}<p>{{ part }}</p>{% endfor %}</div>
+</section>
+{% endif %}
+
+{% if can_decide %}
+<section class="sheet">
+  {% if paper.status != 'submitted' %}<details><summary>Change your decision</summary>{% else %}<h2>Your decision</h2>{% endif %}
+  <form data-post="{{ api }}/decision" data-go="{{ here }}">
+    <fieldset class="field"><legend class="visually-hidden">Decision</legend>
+      <label class="choice"><input type="radio" name="decision" value="accepted" required><span><b>Accept</b><br><span class="quiet">Good enough to submit</span></span></label>
+      <label class="choice"><input type="radio" name="decision" value="changes_requested"><span><b>Ask for changes</b><br><span class="quiet">The author uploads a new version</span></span></label>
+      <label class="choice"><input type="radio" name="decision" value="rejected"><span><b>Reject</b><br><span class="quiet">Not suitable in this form</span></span></label>
+    </fieldset>
+    <div class="field"><label for="feedback">Message to the author</label><textarea id="feedback" name="feedback" rows="6" minlength="10" required></textarea></div>
+    <button type="submit" class="wide">Record decision</button><p class="form-error" role="alert"></p>
+  </form>
+  {% if paper.status != 'submitted' %}</details>{% endif %}
+</section>
+{% endif %}
+
+{% if owner and paper.status == 'reviewed' %}
+<section class="sheet"><h2>Next step</h2>
+  {% if supervisors %}
+  <form data-post="{{ api }}/submit" data-go="{{ here }}">
+    <div class="field"><label for="supervisor_id">Hand in to your supervisor</label>
+      <select id="supervisor_id" name="supervisor_id" required><option value="">Choose a supervisor</option>{% for person in supervisors %}<option value="{{ person.id }}" {% if person.id|string == paper.supervisor_id %}selected{% endif %}>{{ person.name }}</option>{% endfor %}</select></div>
+    <button type="submit" class="wide">Hand in version {{ paper.current_version }}</button><p class="form-error" role="alert"></p>
+  </form>
+  {% else %}<p class="quiet">Nobody has the supervisor role yet. Ask your administrator.</p>{% endif %}
+  <p style="margin:1.2rem 0 .6rem" class="quiet">Or improve it first:</p>
+  <button class="plain wide" data-open="#new-version">Upload a new version</button>
+  <p style="margin:.6rem 0 0"><button class="link" data-open="#start-review">Review this version again</button></p>
+</section>
+{% elif owner and paper.status == 'ready' %}
+<section class="sheet"><h2>Next step</h2><button class="wide" data-open="#start-review">Start the AI review</button>
+  <p style="margin:.8rem 0 0"><button class="link" data-open="#new-version">Upload a new version instead</button></p></section>
+{% elif owner and paper.status == 'submitted' %}
+<section class="sheet"><h2>With your supervisor</h2><p>{{ supervisor.name if supervisor else 'Your supervisor' }} received version {{ paper.current_version }} on {{ paper.submitted_at | day }}.</p>
+  <button class="plain wide" data-action="{{ api }}/withdraw" data-confirm="Take this paper back from your supervisor?">Take it back</button><p class="form-error" role="alert"></p></section>
+{% elif owner and paper.status in ('changes_requested', 'rejected', 'accepted') %}
+<section class="sheet"><h2>Next step</h2>
+  {% if paper.status == 'accepted' %}<p>Your supervisor accepted this version. You can submit it to a journal or conference.</p>{% endif %}
+  <button class="{{ 'plain ' if paper.status == 'accepted' }}wide" data-open="#new-version">Upload a new version</button></section>
+{% elif owner and paper.status == 'error' %}
+<section class="sheet"><h2>Next step</h2><a class="button wide" href="{{ url_for('dashboard.new_paper') }}">Add it again</a></section>
+{% endif %}
+
+<section class="sheet"><h2>Details</h2>
+  <dl class="facts">
+    {% if not owner %}<dt>Uploaded by</dt><dd>{{ author.name }}</dd>{% endif %}
+    <dt>Source</dt><dd>{{ labels.SOURCE[paper.source] }}{% if paper.source_id %}, {{ paper.source_id }}{% endif %}</dd>
+    {% if supervisor %}<dt>Supervisor</dt><dd>{{ supervisor.name }}</dd>{% endif %}
+    {% if consensus %}
+    <dt>AI reviewers</dt><dd>{% for review in reviews %}{{ review.reviewer_name }}, <span class="quiet">{{ review.model }}</span><br>{% endfor %}</dd>
+    {% if same_version_runs > 1 %}<dt>Reviews of this version</dt><dd>{{ same_version_runs }}. This is {{ 'the one you chose' if request.args.get('run') else 'the latest' }}. <a href="{{ url_for('dashboard.paper', paper_id=paper.paper_id, tab='record') }}">See the record</a></dd>{% endif %}
+    {% endif %}
+    {% if paper.similarity_note %}<dt>Similar papers</dt><dd>{{ paper.similarity_note }}</dd>{% endif %}
+    {% if paper.reading_notes %}<dt>How it was read</dt>{% for note in paper.reading_notes %}<dd>{{ note }}</dd>{% endfor %}{% endif %}
+  </dl>
+</section>

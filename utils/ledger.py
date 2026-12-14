@@ -1,162 +1,336 @@
-'''
-PeerNet++ Ledger Utilities
-==========================
-Cryptographic hash utilities for the audit ledger.
+"""
+Tamper-evident record
+=====================
+Every important event is added to one chain per organization. Each entry holds a
+fingerprint (SHA-256) of the thing it describes, the fingerprint of the entry
+before it, and a signature made with a key that is NOT in the database.
 
-The ledger uses SHA-256 hashing to create an immutable
-chain of all review events, similar to a blockchain.
+What this catches: somebody edits, inserts or deletes a review, a score, a paper
+version, a decision or a ledger entry directly in the database. Removing the
+newest entries is caught with the checkpoint file, which also lives outside it.
 
-Each block contains:
-- Previous block's hash (chain integrity)
-- Timestamp
-- Event data (review, consensus, bias flag)
-'''
+What it cannot do: stop the edit from happening, or help if the attacker also
+controls the signing key and every copy of the checkpoint file. Keep a copy of
+the checkpoints on another machine.
+"""
 
 import hashlib
 import json
-import logging
-from datetime import datetime
-from typing import Any, Dict, List, Tuple
+import os
+import threading
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
-logger = logging.getLogger(__name__)
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from mongoengine.errors import NotUniqueError
 
-class LedgerHasher:
-    """
-    Utility class for calculating and verifying cryptographic hashes
-    for the blockchain-style audit ledger.
-    """
+from config import Config
+from utils.clock import now
 
-    @staticmethod
-    def create_block_hash(previous_hash: str, timestamp: datetime, data: Dict[str, Any]) -> str:
-        """
-        Calculates the SHA-256 hash for a ledger block.
+GENESIS = '0' * 64
+_lock = threading.RLock()
+_key_cache: Dict[str, Ed25519PrivateKey] = {}
 
-        Timestamps are truncated to millisecond precision to match
-        MongoDB's BSON datetime storage.  This guarantees the hash
-        computed at creation time is identical to the one recomputed
-        after a round-trip through the database.
-        """
-        # Truncate microseconds → milliseconds (MongoDB precision)
-        ts = timestamp.replace(microsecond=(timestamp.microsecond // 1000) * 1000)
-        content = json.dumps({
-            'previous_hash': previous_hash,
-            'timestamp': ts.isoformat(),
-            'data': data
-        }, sort_keys=True, ensure_ascii=False, default=str)
-        return hashlib.sha256(content.encode('utf-8')).hexdigest()
 
-    @staticmethod
-    def verify_block(block) -> Tuple[bool, str]:
-        """
-        Verify a single block's hash matches its contents.
-        Returns (is_valid, reason).
-        """
-        expected_hash = LedgerHasher.create_block_hash(
-            block.previous_hash, block.timestamp, block.data
-        )
-        if block.hash != expected_hash:
-            return False, f"Hash mismatch: stored={block.hash[:16]}... expected={expected_hash[:16]}..."
-        return True, "OK"
+class LedgerKeyError(RuntimeError):
+    """The signing key is missing although signed entries exist."""
 
-    @staticmethod
-    def rehash_chain(paper) -> Dict[str, Any]:
-        """
-        Re-compute hashes for every block in a paper's ledger so the
-        chain becomes valid.  Use this once after fixing the timestamp-
-        precision bug to repair blocks that were hashed with
-        microsecond timestamps before MongoDB truncated them.
 
-        Returns:
-            {'repaired': int, 'total': int}
-        """
-        from models.ledger_blocks import LedgerBlock
+# ── Fingerprints ──────────────────────────────────────────────────
+def _plain(value: Any) -> Any:
+    """Same output before and after a round trip through MongoDB."""
+    if value is None or isinstance(value, (str, bool)):
+        return value
+    if isinstance(value, (int, float)):
+        return format(round(float(value), 6), '.6f')
+    if hasattr(value, 'isoformat'):
+        return value.replace(microsecond=value.microsecond // 1000 * 1000).isoformat()
+    if isinstance(value, dict):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return str(value)
 
-        blocks = list(LedgerBlock.objects(paper=paper).order_by('timestamp'))
-        genesis_sentinel = '0' * 64
-        repaired = 0
 
-        for idx, block in enumerate(blocks):
-            # Fix linkage first
-            expected_prev = genesis_sentinel if idx == 0 else blocks[idx - 1].hash
-            if block.previous_hash != expected_prev:
-                block.previous_hash = expected_prev
+def fingerprint(value: Any) -> str:
+    text = json.dumps(_plain(value), sort_keys=True, ensure_ascii=False, separators=(',', ':'))
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
-            # Recompute hash with normalised timestamp
-            new_hash = LedgerHasher.create_block_hash(
-                block.previous_hash, block.timestamp, block.data
+
+# Every field here is protected. Anything left out could be edited unnoticed.
+PROTECTED_FIELDS = {
+    'paper_version': ('paper_id', 'version_number', 'title', 'authors', 'abstract', 'full_text', 'outline',
+                      'integrity_warnings', 'file_name', 'original_name', 'file_sha256', 'revision_notes',
+                      'created_by'),
+    'review': ('paper_id', 'version_number', 'run_id', 'reviewer_id', 'reviewer_name', 'persona', 'model',
+               'summary', 'scores', 'recommendation', 'strengths', 'weaknesses', 'questions', 'uncertainty',
+               'confidence'),
+    'consensus': ('paper_id', 'version_number', 'run_id', 'rubric_version', 'model', 'recommendation', 'scores',
+                  'score_reason', 'assessment', 'strengths', 'limits', 'fixes', 'disagreements', 'checks',
+                  'confidence', 'written_by', 'failed_reviewers'),
+    'human_decision': ('decision_id', 'paper_id', 'version_number', 'supervisor_id', 'supervisor_name',
+                       'decision', 'feedback'),
+}
+
+RECORD_NAMES = {
+    'paper_version': 'paper version',
+    'review': 'AI review',
+    'consensus': 'combined assessment',
+    'human_decision': "supervisor's decision",
+}
+
+
+def _model_for(record_type: str):
+    from models.consensus import Consensus
+    from models.human_decisions import HumanDecision
+    from models.paper_versions import PaperVersion
+    from models.reviews import Review
+    return {'paper_version': PaperVersion, 'review': Review,
+            'consensus': Consensus, 'human_decision': HumanDecision}[record_type]
+
+
+def record_fingerprint(record_type: str, record: Any) -> str:
+    return fingerprint({name: getattr(record, name, None) for name in PROTECTED_FIELDS[record_type]})
+
+
+# ── Signing key ───────────────────────────────────────────────────
+def _signing_key() -> Ed25519PrivateKey:
+    path = os.path.abspath(Config.LEDGER_KEY_FILE)
+    with _lock:
+        if path in _key_cache:
+            return _key_cache[path]
+        if os.path.exists(path):
+            key = serialization.load_pem_private_key(Path(path).read_bytes(), password=None)
+            if not isinstance(key, Ed25519PrivateKey):
+                raise LedgerKeyError('The ledger key file does not hold an Ed25519 key.')
+        else:
+            from models.ledger_blocks import LedgerBlock
+            if LedgerBlock.objects(organization_id=Config.ORGANIZATION_ID).first():
+                raise LedgerKeyError(
+                    f'Signed entries exist but the signing key {path} is missing. Restore it from your backup.')
+            key = Ed25519PrivateKey.generate()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, 'wb') as handle:
+                handle.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                               serialization.NoEncryption()))
+        _key_cache[path] = key
+        return key
+
+
+def public_key_pem() -> str:
+    return _signing_key().public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode('ascii')
+
+
+def _key_id() -> str:
+    return hashlib.sha256(public_key_pem().encode('ascii')).hexdigest()[:16]
+
+
+# ── Writing ───────────────────────────────────────────────────────
+def _block_hash(block) -> str:
+    return fingerprint({name: getattr(block, name) for name in (
+        'organization_id', 'seq', 'paper_id', 'event', 'actor_id', 'data', 'record_type', 'record_id',
+        'record_hash', 'timestamp', 'previous_hash', 'key_id')})
+
+
+def append(event: str, paper_id: Optional[str] = None, actor_id: Optional[str] = None,
+           data: Optional[dict] = None, record_type: Optional[str] = None, record: Any = None,
+           organization_id: Optional[str] = None):
+    """Add one signed entry to the chain."""
+    from models.ledger_blocks import LedgerBlock
+
+    organization_id = organization_id or Config.ORGANIZATION_ID
+    key = _signing_key()
+    with _lock:
+        for attempt in range(5):
+            last = LedgerBlock.objects(organization_id=organization_id).order_by('-seq').first()
+            block = LedgerBlock(
+                organization_id=organization_id,
+                seq=last.seq + 1 if last else 1,
+                paper_id=paper_id,
+                event=event,
+                actor_id=str(actor_id) if actor_id else None,
+                data=data or {},
+                record_type=record_type,
+                record_id=str(record.id) if record is not None else None,
+                record_hash=record_fingerprint(record_type, record) if record is not None else None,
+                timestamp=now(),
+                previous_hash=last.hash if last else GENESIS,
+                key_id=_key_id(),
             )
-            if block.hash != new_hash:
-                block.hash = new_hash
-                repaired += 1
+            block.hash = _block_hash(block)
+            block.signature = key.sign(bytes.fromhex(block.hash)).hex()
+            try:
+                block.save(force_insert=True)
+                break
+            except NotUniqueError:
+                if attempt == 4:  # another process kept writing first
+                    raise
+        _write_checkpoint(block)
+    return block
 
-            # Bypass the model's save() auto-hash logic by saving directly
-            block.save()
 
-        return {'repaired': repaired, 'total': len(blocks)}
+def _write_checkpoint(block) -> None:
+    path = os.path.abspath(Config.LEDGER_CHECKPOINT_FILE)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    line = json.dumps({'organization_id': block.organization_id, 'seq': block.seq, 'hash': block.hash,
+                       'signature': block.signature, 'time': block.timestamp.isoformat()})
+    with open(path, 'a', encoding='utf-8') as handle:
+        handle.write(line + '\n')
 
-    @staticmethod
-    def verify_chain(paper) -> Dict[str, Any]:
-        """
-        Verify the entire ledger chain for a paper.
 
-        Checks:
-        1. Each block's hash matches a recompute of its contents.
-        2. Each block's previous_hash links to the prior block's hash.
-        3. The genesis block's previous_hash is the null sentinel (64 zeros).
-
-        Returns a dict:
-            {
-                'valid': bool,
-                'total_blocks': int,
-                'checked': int,
-                'errors': [{'block_index': int, 'block_id': str, 'error': str}, ...]
-            }
-        """
-        from models.ledger_blocks import LedgerBlock  # avoid circular import
-
-        blocks = list(LedgerBlock.objects(paper=paper).order_by('timestamp'))
-        result: Dict[str, Any] = {
-            'valid': True,
-            'total_blocks': len(blocks),
-            'checked': 0,
-            'errors': []
-        }
-
-        if not blocks:
-            return result  # empty chain is trivially valid
-
-        genesis_sentinel = '0' * 64
-
-        for idx, block in enumerate(blocks):
-            block_id = str(block.id)
-
-            # 1. Verify hash integrity
-            is_valid, reason = LedgerHasher.verify_block(block)
-            if not is_valid:
-                result['valid'] = False
-                result['errors'].append({'block_index': idx, 'block_id': block_id, 'error': reason})
-
-            # 2. Verify chain linkage
-            if idx == 0:
-                if block.previous_hash != genesis_sentinel:
-                    result['valid'] = False
-                    result['errors'].append({
-                        'block_index': idx,
-                        'block_id': block_id,
-                        'error': f"Genesis block previous_hash is not null sentinel"
-                    })
-            else:
-                expected_prev = blocks[idx - 1].hash
-                if block.previous_hash != expected_prev:
-                    result['valid'] = False
-                    result['errors'].append({
-                        'block_index': idx,
-                        'block_id': block_id,
-                        'error': f"Chain break: previous_hash does not match prior block's hash"
-                    })
-
-            result['checked'] += 1
-
-        logger.info("Ledger verification for paper %s: valid=%s, blocks=%d, errors=%d",
-                    getattr(paper, 'paper_id', '?'), result['valid'], result['total_blocks'], len(result['errors']))
+def read_checkpoints(organization_id: str, path: Optional[str] = None) -> Dict[int, str]:
+    """{entry number: hash} from the checkpoint file. Lines with a bad signature are ignored."""
+    path = os.path.abspath(path or Config.LEDGER_CHECKPOINT_FILE)
+    result: Dict[int, str] = {}
+    if not os.path.exists(path):
         return result
+    public_key = _signing_key().public_key()
+    with open(path, encoding='utf-8') as handle:
+        for line in handle:
+            try:
+                item = json.loads(line)
+                if item['organization_id'] != organization_id:
+                    continue
+                public_key.verify(bytes.fromhex(item['signature']), bytes.fromhex(item['hash']))
+                result[int(item['seq'])] = item['hash']
+            except (ValueError, KeyError, TypeError, InvalidSignature):
+                continue
+    return result
+
+
+# ── Roles ─────────────────────────────────────────────────────────
+ROLE_FIELDS = {'role': 'member', 'is_supervisor': False}  # with the value everybody starts with
+
+
+def change_person(person, actor_id: Optional[str], **changes) -> None:
+    """The only way to give or take a role. `actor_id` is None for the server's command line."""
+    for field, value in changes.items():
+        setattr(person, field, value)
+    person.save()
+    append('person_changed', None, actor_id, {'person': str(person.id), **changes},
+           organization_id=person.organization_id)
+
+
+def has_signed_admin_role(person) -> bool:
+    """
+    Writing "org_admin" into the database is not enough to become an administrator:
+    the newest signed entry about this person's role has to say the same.
+    """
+    from models.ledger_blocks import LedgerBlock
+    if person.role != 'org_admin':
+        return False
+    block = LedgerBlock.objects(organization_id=person.organization_id, event='person_changed',
+                                data__person=str(person.id), data__role__exists=True).order_by('-seq').first()
+    if block is None or block.data.get('role') != 'org_admin':
+        return False
+    try:
+        return not _check_block(block, _signing_key().public_key(), {})
+    except LedgerKeyError:
+        return False
+
+
+# ── Checking ──────────────────────────────────────────────────────
+def _check_block(block, public_key, checkpoints: Dict[int, str]) -> List[str]:
+    problems = []
+    if block.hash != _block_hash(block):
+        problems.append('this entry was changed after it was written')
+    try:
+        public_key.verify(bytes.fromhex(block.signature or ''), bytes.fromhex(block.hash or ''))
+    except (InvalidSignature, ValueError):
+        problems.append("this entry does not carry PeerNet's signature")
+    if block.seq in checkpoints and checkpoints[block.seq] != block.hash:
+        problems.append('this entry differs from the checkpoint file')
+    if block.record_type:
+        record = _model_for(block.record_type).objects(id=block.record_id).first()
+        name = RECORD_NAMES[block.record_type]
+        if record is None:
+            problems.append(f'the {name} it describes was deleted')
+        elif record_fingerprint(block.record_type, record) != block.record_hash:
+            problems.append(f'the {name} was changed after it was recorded')
+    return problems
+
+
+def _check_paper_state(paper, blocks) -> List[str]:
+    """Things that exist in the database without (or against) a ledger entry."""
+    from models.papers import DECIDED
+    problems = []
+    recorded = {(block.record_type, block.record_id) for block in blocks if block.record_type}
+    for record_type, name in RECORD_NAMES.items():
+        for record in _model_for(record_type).objects(paper_id=paper.paper_id):
+            if (record_type, str(record.id)) not in recorded:
+                problems.append(f'a {name} was added without being recorded')
+
+    version = _model_for('paper_version').objects(
+        paper_id=paper.paper_id, version_number=paper.current_version).first()
+    if version and any(_plain(getattr(version, name)) != _plain(getattr(paper, name))
+                       for name in ('title', 'authors', 'abstract', 'full_text', 'outline')):
+        problems.append('the paper differs from its recorded version')
+
+    last = None
+    for block in blocks:
+        if block.event in ('decision', 'version_added', 'submitted_to_supervisor', 'withdrawn'):
+            last = block
+    decided = last.data.get('decision') if last is not None and last.event == 'decision' else None
+    if (paper.status in DECIDED or decided) and paper.status != decided:
+        problems.append("the paper's status does not match the recorded decision")
+    return problems
+
+
+def verify_paper(paper) -> Dict[str, Any]:
+    """Check every entry about one paper and every record those entries describe."""
+    from models.ledger_blocks import LedgerBlock
+    blocks = list(LedgerBlock.objects(organization_id=paper.organization_id, paper_id=paper.paper_id).order_by('seq'))
+    public_key = _signing_key().public_key()
+    checkpoints = read_checkpoints(paper.organization_id)
+    errors = [{'seq': block.seq, 'problem': problem}
+              for block in blocks for problem in _check_block(block, public_key, checkpoints)]
+    errors += [{'seq': None, 'problem': problem} for problem in _check_paper_state(paper, blocks)]
+    if not blocks and paper.status not in ('processing', 'error'):
+        errors.append({'seq': None, 'problem': 'all entries about this paper are missing'})
+    head = LedgerBlock.objects(organization_id=paper.organization_id).order_by('-seq').first()
+    if checkpoints and (head is None or head.seq < max(checkpoints)):
+        errors.append({'seq': None, 'problem': 'the newest entries of the record were deleted'})
+    return {'valid': not errors, 'entries': len(blocks), 'errors': errors}
+
+
+def verify_all(organization_id: Optional[str] = None, checkpoint_file: Optional[str] = None) -> Dict[str, Any]:
+    """Check the whole chain of the organization."""
+    from models.ledger_blocks import LedgerBlock
+    from models.papers import Paper
+    from models.users import User
+    organization_id = organization_id or Config.ORGANIZATION_ID
+    public_key = _signing_key().public_key()
+    checkpoints = read_checkpoints(organization_id, checkpoint_file)
+    errors: List[dict] = []
+    previous_hash, expected, by_paper = GENESIS, 1, {}
+    signed_roles: Dict[str, dict] = {}
+    for block in LedgerBlock.objects(organization_id=organization_id).order_by('seq'):
+        if block.seq != expected:
+            errors.append({'seq': expected, 'problem': 'one or more entries were deleted here', 'paper_id': None})
+        elif block.previous_hash != previous_hash:
+            errors.append({'seq': block.seq, 'problem': 'the link to the entry before it is broken',
+                           'paper_id': block.paper_id})
+        errors += [{'seq': block.seq, 'problem': problem, 'paper_id': block.paper_id}
+                   for problem in _check_block(block, public_key, checkpoints)]
+        by_paper.setdefault(block.paper_id, []).append(block)
+        if block.event == 'person_changed':
+            signed_roles.setdefault(block.data.get('person'), {}).update(block.data)
+        previous_hash, expected = block.hash, block.seq + 1
+    if checkpoints and max(checkpoints) >= expected:
+        errors.append({'seq': expected, 'problem': 'the newest entries were deleted', 'paper_id': None})
+    for paper in Paper.objects(organization_id=organization_id):
+        if paper.status in ('processing', 'error') and paper.paper_id not in by_paper:
+            continue
+        errors += [{'seq': None, 'problem': problem, 'paper_id': paper.paper_id}
+                   for problem in _check_paper_state(paper, by_paper.get(paper.paper_id, []))]
+    for person in User.objects(organization_id=organization_id):
+        signed = signed_roles.get(str(person.id), {})
+        if any((getattr(person, field) or default) != signed.get(field, default)
+               for field, default in ROLE_FIELDS.items()):
+            errors.append({'seq': None, 'problem': f'the role of {person.name} was changed without being recorded',
+                           'paper_id': None})
+    return {'valid': not errors, 'entries': expected - 1, 'checkpoints': len(checkpoints), 'errors': errors}

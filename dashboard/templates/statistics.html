@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}Statistics · PeerNet{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ 'Statistics for everyone' if everyone else 'Your statistics' }}</h1>
+  {% if is_admin %}<a href="{{ url_for('dashboard.statistics', show=none if everyone else 'all') }}">{{ 'Show only mine' if everyone else "Show everyone's papers" }}</a>{% endif %}
+</div>
+{% if total %}
+<section class="sheet">
+  <dl class="figures">
+    {% for word, value in (('Papers', total), ('Reviewed by AI', reviewed), ('With a supervisor', waiting), ('Accepted', accepted)) %}<div><dt>{{ word }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+  </dl>
+</section>
+<div class="halves" style="margin:1.25rem 0;gap:1.25rem">
+  <section class="sheet" style="margin:0"><h2>Average AI score</h2>
+    {% if reviewed %}
+    <div class="bars">{% for row in averages %}<span>{{ row.label }}</span><div class="bar" title="{{ row.label }}: {{ row.value | score }} out of 10"><span style="width: {{ (row.value or 0) * 10 }}%"></span></div><b class="number">{{ row.value | score }}</b>{% endfor %}</div>
+    <p class="quiet" style="margin-top:1rem">Out of 10, from the latest review of each paper.</p>
+    {% else %}<p class="quiet">No paper has been reviewed yet.</p>{% endif %}
+  </section>
+  <section class="sheet" style="margin:0"><h2>Papers added per month</h2>
+    <div class="months">{% for month in monthly %}<div title="{{ month.label }} {{ month.year }}: {{ month.count }}">{{ month.count or '' }}<span style="height: {{ (month.count / most * 78) | round(1) }}%"></span></div>{% endfor %}</div>
+    <div class="month-names">{% for month in monthly %}<span>{{ month.label }}</span>{% endfor %}</div>
+  </section>
+</div>
+<section class="sheet"><h2>Does the AI agree with the supervisors?</h2>
+  {% if agreement %}
+  <p class="quiet">How many paper versions got each AI advice and each decision. If the AI often says one thing and supervisors another, trust it less.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>AI advice</th>{% for word in labels.DECISION.values() %}<th class="number">{{ word }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for code, word in labels.RECOMMENDATION.items() %}<tr><td>{{ word }}</td>{% for decision in labels.DECISION %}<td class="number">{{ agreement.get((code, decision), 0) or '–' }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="quiet">This appears after the first supervisor decision.</p>{% endif %}
+</section>
+{% else %}
+<div class="sheet empty"><h2>Nothing to count yet</h2><p>Statistics appear once there are papers.</p><a class="button" href="{{ url_for('dashboard.new_paper') }}">Add a paper</a></div>
+{% endif %}
+{% endblock %}

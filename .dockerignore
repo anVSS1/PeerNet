@@ -1,0 +1,16 @@
+.env
+.git
+.venv
+venv
+__pycache__
+*.py[cod]
+logs
+uploads
+temp
+backups
+.pytest_cache
+.coverage
+data
+tests
+docs
+*.pdf

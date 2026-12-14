@@ -1,0 +1,22 @@
+{% if annotated %}
+<p class="quiet" style="max-width:46rem">{% if annotated.count %}{{ annotated.count }} remark{{ 's' if annotated.count != 1 }}, each next to the passage it is about. Red marks a problem, blue a strength.{% else %}This is the text the AI reviewers read. Check that nothing is missing.{% endif %}</p>
+<article class="sheet manuscript">
+  {% for section in annotated.sections %}
+  <h2>{{ section.title }}</h2>
+  {% for paragraph in section.paragraphs %}
+  <div class="passage">
+    <p>{% for piece in paragraph.pieces %}{% if piece.kind %}<mark class="{{ piece.kind }}">{{ piece.text }}</mark>{% else %}{{ piece.text }}{% endif %}{% for number in piece.numbers %}<span class="ref">{{ number }}</span>{% endfor %}{% endfor %}</p>
+    {% if paragraph.notes %}
+    <div class="margin">{% for note in paragraph.notes %}
+      <div class="margin-note {{ note.kind }}"><p><b>{{ note.number }}. {{ note.reviewer }}</b></p><p>{{ note.point }}</p>{% if note.fix %}<p class="quiet">{{ note.fix }}</p>{% endif %}</div>{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}{% endfor %}
+</article>
+{% if annotated.unplaced %}
+<section class="sheet"><h2>Remarks without a passage</h2>
+  <ul class="plain-list">{% for note in annotated.unplaced %}<li><b>{{ note.reviewer }}:</b> {{ note.point }}{% if note.quote and not note.quote_found %} <span class="tag should">Its quote was not found in the paper.</span>{% endif %}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endif %}

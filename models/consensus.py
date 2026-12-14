@@ -1,50 +1,50 @@
-'''
-PeerNet++ Consensus Model
-=========================
-MongoEngine model for multi-agent consensus decisions.
+"""The combined assessment of the AI panel. Advice only: a person decides."""
 
-Key Fields:
-- paper: Reference to the reviewed Paper
-- decision: Accept, Minor Revision, Major Revision, Reject
-- negotiation_rounds: List of agent interactions
-- final_scores: Aggregated scores across reviewers
-- overall_explanation: Summary of decision rationale
-'''
+from mongoengine import (DateTimeField, DictField, Document, FloatField, IntField, ListField,
+                         StringField)
 
-from mongoengine import Document, StringField, DictField, DateTimeField, ReferenceField, ListField, FloatField
-from datetime import datetime
-from .papers import Paper
+from utils.clock import now
+
 
 class Consensus(Document):
-    paper = ReferenceField(Paper, required=True)
-    decision = StringField(choices=['Accept', 'Minor Revision', 'Major Revision', 'Reject'], required=True)
-    negotiation_rounds = ListField(DictField())  # List of rounds with details
-    final_scores = DictField()  # Aggregated scores
+    paper_id = StringField(required=True)
+    version_number = IntField(default=1)
+    run_id = StringField(required=True, unique=True)
+    rubric_version = StringField()
+    model = StringField()
+
+    recommendation = StringField(required=True)
+    scores = DictField()
+    score_reason = StringField()
+    assessment = StringField()
+    strengths = ListField(StringField())
+    limits = ListField(StringField())
+    fixes = ListField(DictField())          # priority, section, problem, fix, raised_by
+    disagreements = ListField(DictField())  # topic, positions, resolution
+    checks = ListField(DictField())         # what the automatic fairness checks noticed
     confidence = FloatField(min_value=0.0, max_value=1.0)
-    overall_explanation = StringField()  # Overall paper explanation
-    created_at = DateTimeField(default=datetime.now)
-    updated_at = DateTimeField(default=datetime.now)
+    written_by = StringField(choices=['model', 'statistics'], default='model')
+    failed_reviewers = ListField(StringField())
+    created_at = DateTimeField(default=now)
 
-    meta = {'collection': 'consensus'}
-
-    def save(self, *args, **kwargs):
-        self.updated_at = datetime.now()
-        return super().save(*args, **kwargs)
+    meta = {'collection': 'consensus', 'strict': False, 'indexes': ['paper_id']}
 
     def to_dict(self):
-        try:
-            return {
-                'id': str(self.id),
-                'paper_id': self.paper.paper_id if self.paper else None,
-                'decision': self.decision,
-                'negotiation_rounds': self.negotiation_rounds,
-                'final_scores': self.final_scores,
-                'confidence': self.confidence,
-                'overall_explanation': self.overall_explanation,
-                'created_at': self.created_at.isoformat() if self.created_at else None,
-                'updated_at': self.updated_at.isoformat() if self.updated_at else None
-            }
-        except Exception as e:
-            import logging
-            logging.error("Error converting consensus to dict: %s", str(e))
-            return {'error': 'Failed to serialize consensus'}
+        return {
+            'run_id': self.run_id,
+            'version': self.version_number,
+            'model': self.model,
+            'recommendation': self.recommendation,
+            'scores': dict(self.scores or {}),
+            'score_reason': self.score_reason,
+            'assessment': self.assessment,
+            'strengths': list(self.strengths or []),
+            'limits': list(self.limits or []),
+            'fixes': [dict(item) for item in self.fixes or []],
+            'disagreements': [dict(item) for item in self.disagreements or []],
+            'checks': [dict(item) for item in self.checks or []],
+            'confidence': self.confidence,
+            'written_by': self.written_by,
+            'failed_reviewers': list(self.failed_reviewers or []),
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }

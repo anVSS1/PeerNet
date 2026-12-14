@@ -1,5 +1,5 @@
 '''
-PeerNet++ Utilities Module
+PeerNet Utilities Module
 ==========================
 Shared utilities and helper functions.
 

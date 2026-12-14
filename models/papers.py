@@ -1,94 +1,98 @@
-'''
-PeerNet++ Paper Model
-=====================
-MongoEngine model for academic papers.
+"""A paper and where it is in its life."""
 
-Key Fields:
-- paper_id: Unique identifier (UUID)
-- title, authors, abstract: Core metadata
-- full_text: Extracted text from PDF/source
-- embedding: 768-dim vector for similarity search
-- plagiarism_score: Max similarity to existing papers
-- visual_analysis: Descriptions of figures from Gemini Vision
-- status: processing, completed, rejected, error
-'''
+from mongoengine import (DateTimeField, DictField, Document, FloatField, IntField, ListField,
+                         ReferenceField, StringField)
 
-from mongoengine import Document, StringField, ListField, DictField, DateTimeField, FloatField, ReferenceField
-from datetime import datetime
+from config import Config
+from utils.clock import now
+
+# processing         the file is being read
+# error              the file could not be read
+# held               too similar to someone else's paper; an administrator must look
+# ready              can be reviewed by the AI panel
+# reviewing          the AI panel is working
+# reviewed           the AI assessment is done
+# submitted          waiting for the supervisor
+# accepted / changes_requested / rejected    the supervisor's decision
+PAPER_STATUSES = ('processing', 'error', 'held', 'ready', 'reviewing', 'reviewed',
+                  'submitted', 'accepted', 'changes_requested', 'rejected')
+DECIDED = ('accepted', 'changes_requested', 'rejected')
+
 
 class Paper(Document):
     paper_id = StringField(required=True, unique=True)
+    organization_id = StringField(default=Config.ORGANIZATION_ID, required=True)
+    user_id = ReferenceField('User', required=True)
+
+    current_version = IntField(default=1, min_value=1)
     title = StringField(required=True)
     authors = ListField(StringField())
     year = StringField()
     abstract = StringField()
     doi = StringField()
-    full_text = StringField()
-    sections = DictField()  # e.g., {"introduction": "...", "methods": "..."}
     keywords = ListField(StringField())
-    source = StringField(choices=['pdf', 'arxiv', 'pubmed', 'semantic_scholar', 'json'])
-    source_id = StringField()  # Original ID from the source (e.g., arXiv ID)
-    pdf_url = StringField()   # URL to the PDF file
-    
-    # Visual Analysis from Gemini Vision (NEW)
-    visual_analysis = ListField(DictField())  # Descriptions of figures, charts, diagrams
-    document_assessment = DictField()  # Quality assessment from Gemini
-    
-    # Vector Embedding for Plagiarism Detection (NEW - 2025 Stack)
-    # Using text-embedding-004 from Google (768 dimensions)
-    embedding = ListField(FloatField())  # Vector for semantic similarity search
-    
-    # Legacy field (kept for backward compatibility)
-    specter_embedding = ListField(FloatField())
-    
-    # Plagiarism check results (NEW - runs BEFORE review)
-    plagiarism_checked = StringField(default='pending')  # pending, passed, rejected
-    plagiarism_score = FloatField(default=0.0)  # Highest similarity found
-    similar_papers = ListField(DictField())  # List of similar papers found
-    
-    user_id = ReferenceField('User', null=True)
-    created_at = DateTimeField(default=datetime.now)
-    updated_at = DateTimeField(default=datetime.now)
+    full_text = StringField()
+    outline = ListField(DictField())  # [{'title': 'Methods', 'text': '...'}] in reading order
+    source = StringField(choices=['pdf', 'latex', 'text', 'arxiv', 'doi', 'pubmed'])
+    source_id = StringField()
+
+    status = StringField(choices=PAPER_STATUSES, default='processing')
+    status_message = StringField()
+    pending_panel = ListField(DictField())  # reviewers to start once the file has been read
+
+    # What the checks found while reading the file
+    reading_notes = ListField(StringField())
+    integrity_warnings = ListField(DictField())  # hidden text, instructions aimed at the AI
+
+    # Similarity with other papers on this server
+    similarity_status = StringField(
+        choices=['not_checked', 'clear', 'held', 'cleared', 'rejected'], default='not_checked')
+    similarity_note = StringField()
+    copied_share = FloatField(default=0.0)
+    similar_papers = ListField(DictField())
+    embedding = ListField(FloatField())
+
+    supervisor_id = StringField()
+    submitted_at = DateTimeField()
+
+    created_at = DateTimeField(default=now)
+    updated_at = DateTimeField(default=now)
 
     meta = {
         'collection': 'papers',
-        'indexes': [
-            'paper_id',
-            'title',
-            'plagiarism_checked',
-            # Note: For vector search, create index in MongoDB Atlas UI
-        ]
+        'strict': False,
+        'indexes': ['organization_id', 'user_id', 'supervisor_id', 'status'],
     }
 
     def save(self, *args, **kwargs):
-        self.updated_at = datetime.now()
+        self.updated_at = now()
         return super().save(*args, **kwargs)
 
+    @property
+    def owner_id(self):
+        return str(getattr(self.user_id, 'id', self.user_id))
+
     def to_dict(self):
-        try:
-            return {
-                'paper_id': self.paper_id,
-                'title': self.title,
-                'authors': self.authors,
-                'year': self.year,
-                'abstract': self.abstract,
-                'doi': self.doi,
-                'full_text': self.full_text,
-                'sections': self.sections,
-                'keywords': self.keywords,
-                'source': self.source,
-                'source_id': self.source_id,
-                'pdf_url': self.pdf_url,
-                'visual_analysis': self.visual_analysis,
-                'document_assessment': self.document_assessment,
-                'plagiarism_checked': self.plagiarism_checked,
-                'plagiarism_score': self.plagiarism_score,
-                'similar_papers': self.similar_papers,
-                'has_embedding': len(self.embedding) > 0 if self.embedding else False,
-                'created_at': self.created_at.isoformat() if hasattr(self.created_at, 'isoformat') and self.created_at else str(self.created_at) if self.created_at else None,
-                'updated_at': self.updated_at.isoformat() if hasattr(self.updated_at, 'isoformat') and self.updated_at else str(self.updated_at) if self.updated_at else None
-            }
-        except Exception as e:
-            import logging
-            logging.error("Error converting paper to dict: %s", str(e))
-            return {'error': 'Failed to serialize paper'}
+        """Public fields. Titles of similar papers stay out: they belong to other people."""
+        return {
+            'paper_id': self.paper_id,
+            'version': self.current_version,
+            'title': self.title,
+            'authors': list(self.authors or []),
+            'year': self.year,
+            'abstract': self.abstract,
+            'doi': self.doi,
+            'keywords': list(self.keywords or []),
+            'source': self.source,
+            'source_id': self.source_id,
+            'status': self.status,
+            'status_message': self.status_message,
+            'reading_notes': list(self.reading_notes or []),
+            'integrity_warnings': [dict(w) for w in self.integrity_warnings or []],
+            'similarity_status': self.similarity_status,
+            'similarity_note': self.similarity_note,
+            'copied_share': self.copied_share,
+            'supervisor_id': self.supervisor_id,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }

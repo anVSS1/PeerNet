@@ -1,104 +1,128 @@
 """
-PeerNet++ V3 Configuration
-==========================
-Multi-Provider AI Setup:
-- Gemini: Vision (PDF) + Embeddings
-- Groq: Reviewers + Bias Detection + Consensus (Llama 3.3 70B)
+PeerNet configuration
+=====================
+Everything is read from environment variables (or a .env file).
+See .env.example for a commented template and README.md for which models to install.
 """
 
 import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
 
-class Config:
-    # ============================================
-    # MONGODB CONFIGURATION
-    # ============================================
-    # MongoDB Atlas (recommended for production)
-    MONGODB_URI = os.getenv('MONGODB_URI', '')
-    MONGODB_DB = os.getenv('MONGODB_DB', 'peernet_plus')
-    
-    # Local MongoDB fallback
-    MONGODB_HOST = os.getenv('MONGODB_HOST', 'localhost')
+
+def _int(name, default):
     try:
-        MONGODB_PORT = int(os.getenv('MONGODB_PORT', 27017))
-    except ValueError:
-        MONGODB_PORT = 27017
+        return int(os.getenv(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _float(name, default):
+    try:
+        return float(os.getenv(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _bool(name, default=False):
+    return os.getenv(name, str(default)).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _set(name):
+    return {item.strip().lower() for item in os.getenv(name, '').split(',') if item.strip()}
+
+
+class Config:
+    # ── Organization ──────────────────────────────────────────────
+    ORGANIZATION_ID = os.getenv('ORGANIZATION_ID', 'default')
+    ORGANIZATION_NAME = os.getenv('ORGANIZATION_NAME', '')
+
+    # ── Database (MongoDB on your own server) ─────────────────────
+    MONGODB_URI = os.getenv('MONGODB_URI', '')
+    MONGODB_DB = os.getenv('MONGODB_DB', 'peernet')
+    MONGODB_HOST = os.getenv('MONGODB_HOST', 'localhost')
+    MONGODB_PORT = _int('MONGODB_PORT', 27017)
     MONGODB_USERNAME = os.getenv('MONGODB_USERNAME', '')
     MONGODB_PASSWORD = os.getenv('MONGODB_PASSWORD', '')
     MONGODB_AUTH_DB = os.getenv('MONGODB_AUTH_DB', 'admin')
 
-    # ============================================
-    # GEMINI API (Vision + Embeddings)
-    # ============================================
-    GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
-    
-    # PDF Vision Model (for figure extraction)
-    GEMINI_VISION_MODEL = os.getenv('GEMINI_VISION_MODEL', 'gemini-2.0-flash-lite')
-    
-    # Embedding Model (for plagiarism vector search)
-    GEMINI_EMBEDDING_MODEL = os.getenv('GEMINI_EMBEDDING_MODEL', 'text-embedding-004')
-    
-    # ============================================
-    # GROQ API (Reviewers - Llama 3.1 8B)
-    # ============================================
-    GROQ_API_KEY = os.getenv('GROQ_API_KEY', '')
-    GROQ_MODEL = os.getenv('GROQ_MODEL', 'llama-3.1-8b-instant')
-    GROQ_API_URL = 'https://api.groq.com/openai/v1'
-    
-    # ============================================
-    # OPENROUTER API (Gemma 3 Fallback - FREE)
-    # ============================================
-    OPENROUTER_API_KEY = os.getenv('OPENROUTER_API_KEY', '')
-    OPENROUTER_MODEL = os.getenv('OPENROUTER_MODEL', 'google/gemma-3-27b-it:free')
-    OPENROUTER_API_URL = 'https://openrouter.ai/api/v1'
-    
-    # ============================================
-    # GEMINI THINKING MODEL (Consensus)
-    # ============================================
-    GEMINI_THINKING_MODEL = os.getenv('GEMINI_THINKING_MODEL', 'gemini-2.5-flash')
-    
-    # ============================================
-    # PLAGIARISM DETECTION
-    # ============================================
-    try:
-        PLAGIARISM_SIMILARITY_THRESHOLD = float(os.getenv('PLAGIARISM_SIMILARITY_THRESHOLD', 0.85))
-    except ValueError:
-        PLAGIARISM_SIMILARITY_THRESHOLD = 0.85
-    
-    # ============================================
-    # REVIEWER CONFIGURATION
-    # ============================================
-    try:
-        MIN_REVIEWERS = int(os.getenv('MIN_REVIEWERS', 3))
-        MAX_REVIEWERS = int(os.getenv('MAX_REVIEWERS', 5))
-        REVIEWER_COUNT = int(os.getenv('REVIEWER_COUNT', 4))
-    except ValueError:
-        MIN_REVIEWERS = 3
-        MAX_REVIEWERS = 5
-        REVIEWER_COUNT = 4
+    # ── Files kept on this server ─────────────────────────────────
+    DATA_DIR = os.getenv('DATA_DIR', 'data')
+    UPLOAD_DIR = os.getenv('UPLOAD_DIR', os.path.join(DATA_DIR, 'papers'))
 
-    # ============================================
-    # EXTERNAL APIS
-    # ============================================
-    OPENALEX_API_URL = os.getenv('OPENALEX_API_URL', 'https://api.openalex.org/works/')
-    HF_API_KEY = os.getenv('HF_API_KEY', '')
-    HF_MODEL_ZEPHYR = os.getenv('HF_MODEL_ZEPHYR', 'HuggingFaceH4/zephyr-7b-beta')
+    # ── AI models ─────────────────────────────────────────────────
+    # local_only    : papers may only be sent to machines inside your network (default)
+    # external_test : allows a public API, for trying the app with a FAKE paper only
+    AI_PROVIDER_MODE = os.getenv('AI_PROVIDER_MODE', 'local_only').strip().lower()
+    # Any OpenAI-compatible server: Ollama, vLLM, SGLang, LM Studio, llama.cpp...
+    LOCAL_AI_BASE_URL = os.getenv('LOCAL_AI_BASE_URL', 'http://localhost:11434/v1').strip()
+    LOCAL_AI_API_KEY = os.getenv('LOCAL_AI_API_KEY', '').strip()
+    # Extra host names that belong to you, e.g. gpu.cs.my-university.edu
+    AI_ALLOWED_HOSTS = _set('AI_ALLOWED_HOSTS')
 
-    # ============================================
-    # FLASK SETTINGS
-    # ============================================
+    # Models people can choose from, separated by commas. Each entry is
+    #   model-name            or  model-name|Label shown to people
+    #   model-name@http://other-gpu-server:8000/v1|Label
+    # Leave empty to offer every chat model installed on the server.
+    REVIEWER_MODELS = os.getenv('REVIEWER_MODELS', '')
+    # Writes the combined assessment. Empty = first reviewer model.
+    CONSENSUS_MODEL = os.getenv('CONSENSUS_MODEL', '').strip()
+    # Reads scanned PDF pages (must accept images). Empty = scans are refused.
+    VISION_MODEL = os.getenv('VISION_MODEL', '').strip()
+    # Finds related papers. Empty = only copied text is checked.
+    EMBEDDING_MODEL = os.getenv('EMBEDDING_MODEL', '').strip()
+
+    # auto: use the text inside the PDF, ask the vision model only for pages without any
+    # vision: always read page images with the vision model (best for formulas and tables)
+    PDF_READING_MODE = os.getenv('PDF_READING_MODE', 'auto').strip().lower()
+    MAX_PDF_PAGES = _int('MAX_PDF_PAGES', 120)
+
+    # Must match the context size configured on the model server.
+    MODEL_CONTEXT_TOKENS = _int('MODEL_CONTEXT_TOKENS', 65536)
+    AI_MAX_OUTPUT_TOKENS = _int('AI_MAX_OUTPUT_TOKENS', 12000)
+    AI_TIMEOUT_SECONDS = _float('AI_TIMEOUT_SECONDS', 900)
+    AI_MAX_PARALLEL = max(1, _int('AI_MAX_PARALLEL', 2))
+    REVIEW_LANGUAGE = os.getenv('REVIEW_LANGUAGE', 'English').strip()
+
+    # ── Review panel ──────────────────────────────────────────────
+    MIN_REVIEWERS = max(1, _int('MIN_REVIEWERS', 2))
+    MAX_REVIEWERS = max(1, _int('MAX_REVIEWERS', 7))
+
+    # ── Similarity with other papers on this server ───────────────
+    # Share of the text found word for word in another person's paper.
+    COPIED_TEXT_THRESHOLD = _float('COPIED_TEXT_THRESHOLD', 0.30)
+    # Closeness in meaning (embedding model). Papers on one topic are often above 0.8.
+    PLAGIARISM_SIMILARITY_THRESHOLD = _float('PLAGIARISM_SIMILARITY_THRESHOLD', 0.95)
+
+    # ── Looking up public papers by arXiv ID, DOI or PubMed ID ────
+    # Only the ID leaves the server. Turn off on a server without internet.
+    ONLINE_LOOKUP_ENABLED = _bool('ONLINE_LOOKUP_ENABLED', True)
+
+    # ── Tamper-evident record ─────────────────────────────────────
+    # Keep both files on a disk the database administrator cannot write to.
+    LEDGER_KEY_FILE = os.getenv('LEDGER_KEY_FILE', os.path.join(DATA_DIR, 'ledger', 'signing_key.pem'))
+    LEDGER_CHECKPOINT_FILE = os.getenv(
+        'LEDGER_CHECKPOINT_FILE', os.path.join(DATA_DIR, 'ledger', 'checkpoints.jsonl'))
+
+    # ── Web server ────────────────────────────────────────────────
     SECRET_KEY = os.getenv('SECRET_KEY', 'dev-secret-key-change-in-production')
-    DEBUG = os.getenv('DEBUG', 'False').lower() == 'true'
-    HOST = os.getenv('HOST', '0.0.0.0')
-    try:
-        PORT = int(os.getenv('PORT', 5000))
-    except ValueError:
-        PORT = 5000
-
-    # ============================================
-    # LOGGING
-    # ============================================
+    DEBUG = _bool('DEBUG')
+    ALLOW_LOCAL_REGISTRATION = _bool('ALLOW_LOCAL_REGISTRATION')
+    MAX_CONTENT_LENGTH = _int('MAX_CONTENT_LENGTH', 50 * 1024 * 1024)
+    HOST = os.getenv('HOST', '127.0.0.1')
+    PORT = _int('PORT', 5000)
+    TRUST_PROXY = _bool('TRUST_PROXY')
     LOG_LEVEL = os.getenv('LOG_LEVEL', 'INFO')
     LOG_FILE = os.getenv('LOG_FILE', 'logs/peernet.log')
+
+    # ── University sign-in (OpenID Connect) ───────────────────────
+    OIDC_ENABLED = _bool('OIDC_ENABLED')
+    OIDC_ISSUER = os.getenv('OIDC_ISSUER', '').rstrip('/')
+    OIDC_CLIENT_ID = os.getenv('OIDC_CLIENT_ID', '')
+    OIDC_CLIENT_SECRET = os.getenv('OIDC_CLIENT_SECRET', '')
+    OIDC_REDIRECT_URI = os.getenv('OIDC_REDIRECT_URI', '')
+    OIDC_ALLOWED_EMAIL_DOMAINS = _set('OIDC_ALLOWED_EMAIL_DOMAINS')
+    OIDC_ADMIN_EMAILS = _set('OIDC_ADMIN_EMAILS')
+    OIDC_SUPERVISOR_EMAILS = _set('OIDC_SUPERVISOR_EMAILS')

@@ -1,0 +1,81 @@
+{% extends 'base.html' %}
+{% block title %}Administration · PeerNet{% endblock %}
+{% macro model_row(job, model, missing) %}
+<tr>
+  <td>{{ job }}</td>
+  <td>{% if model %}<b>{{ model.label }}</b>{% if model.label != model.name %}<div class="quiet small">{{ model.name }}</div>{% endif %}{% else %}<span class="quiet">{{ missing }}</span>{% endif %}</td>
+  <td class="quiet" style="overflow-wrap:anywhere">{{ model.server if model else '' }}</td>
+  <td>{% if model %}<span class="status {{ 'good' if model.ready else 'bad' }}" style="white-space:normal">{{ 'Ready' if model.ready else model.problem }}</span>{% endif %}</td>
+</tr>
+{% endmacro %}
+
+{% block content %}
+<h1>Administration</h1>
+<nav class="tabs" aria-label="Administration">
+  {% for key, word in (('people', 'People'), ('held', 'Papers on hold'), ('models', 'AI models'), ('record', 'Record')) %}<a href="{{ url_for('dashboard.admin', tab=key) }}" {% if tab == key %}aria-current="page"{% endif %}>{{ word }}{% if key == 'held' and held_count %} <span class="count">{{ held_count }}</span>{% endif %}</a>{% endfor %}
+</nav>
+
+{% if tab == 'people' %}
+<p class="quiet">Supervisors appear in the list authors choose from. Changes are saved at once.</p>
+<section class="sheet table-wrap"><table>
+  <thead><tr><th>Name</th><th>Email</th><th>Supervisor</th><th>Administrator</th><th>Can sign in</th></tr></thead>
+  <tbody>{% for person in people %}
+    <tr><td><b>{{ person.name }}</b></td><td>{{ person.email }}</td>
+      {% for field, on, word in (('is_supervisor', person.is_supervisor, 'Supervisor'), ('is_admin', person.role == 'org_admin', 'Administrator'), ('is_active', person.is_active, 'Can sign in')) %}
+      <td><input type="checkbox" name="{{ field }}" data-person="{{ person.id }}" aria-label="{{ word }}: {{ person.name }}" {% if on %}checked{% endif %} {% if person.id == me.id and field != 'is_supervisor' %}disabled{% endif %}></td>
+      {% endfor %}</tr>{% endfor %}
+  </tbody></table></section>
+
+{% elif tab == 'held' %}
+{% for paper in held %}
+<section class="sheet">
+  <a class="paper-title" href="{{ url_for('dashboard.paper', paper_id=paper.paper_id) }}">{{ paper.title }}</a>
+  <p class="quiet">{{ paper.user_id.name }}, {{ paper.created_at | day }}</p>
+  <p>{{ paper.similarity_note }}</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Similar paper</th><th class="number">Same words</th><th class="number">Closeness in meaning</th></tr></thead>
+    <tbody>{% for match in paper.similar_papers %}<tr><td><a href="{{ url_for('dashboard.paper', paper_id=match.paper_id) }}">{{ match.title }}</a></td><td class="number">{{ '%.0f%%' | format(match.copied * 100) }}</td><td class="number">{{ '%.2f' | format(match.closeness) if match.closeness else '–' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <form data-post="/api/papers/{{ paper.paper_id }}/similarity" style="margin-top:1.2rem">
+    <div class="field"><label for="reason-{{ loop.index }}">Reason for your choice</label><textarea id="reason-{{ loop.index }}" name="reason" rows="2" minlength="10" required></textarea></div>
+    <div class="row"><select name="action" aria-label="Choice" style="width:auto"><option value="clear">Let the review continue</option><option value="reject">Stop this paper</option></select><button type="submit">Save</button></div>
+    <p class="form-error" role="alert"></p>
+  </form>
+</section>
+{% else %}
+<div class="sheet empty"><h2>No papers on hold</h2><p>A paper lands here when a large part of it also appears in another person's paper on this server.</p></div>
+{% endfor %}
+
+{% elif tab == 'models' %}
+<section class="sheet table-wrap">
+  <div class="row between" style="margin-bottom:1rem"><h2>Models on your server</h2><div><button class="plain" data-action="/api/admin/models/check">Check again</button></div></div>
+  <table>
+    <thead><tr><th>Job</th><th>Model</th><th>Server</th><th>State</th></tr></thead>
+    <tbody>
+      {% for model in models.reviewers %}{{ model_row('Reviewer', model, '') }}{% else %}{{ model_row('Reviewer', none, 'No model found') }}{% endfor %}
+      {{ model_row('Combines the reviews', models.consensus, 'No model found') }}
+      {{ model_row('Reads page images', models.vision, 'Not set. Scanned PDFs are refused.') }}
+      {{ model_row('Finds related papers', models.embedding, 'Not set. Only copied text is checked.') }}
+    </tbody>
+  </table>
+</section>
+<section class="sheet"><h2>Settings</h2>
+  <dl class="facts">
+    <dt>Where papers may be sent</dt><dd>{{ 'Outside services (test mode)' if test_mode else 'Only servers inside your network' }}</dd>
+    <dt>Model memory</dt><dd>{{ '{:,}'.format(settings.MODEL_CONTEXT_TOKENS) }} tokens. The model server must use at least this value, otherwise long papers are cut without warning.</dd>
+    <dt>How PDFs are read</dt><dd>{{ 'Always from page images' if settings.PDF_READING_MODE == 'vision' else 'Text in the file first, page images when there is none' }}</dd>
+  </dl>
+  <p class="quiet">These are set in the .env file on the server.</p>
+</section>
+
+{% else %}
+<section class="sheet"><h2>Check the whole record</h2>
+  <p>There are {{ entry_count }} signed entries. The check compares each version, review and decision in the database with its entry, and the entries with the checkpoint file.</p>
+  <button id="check-record">Check now</button>
+  <div id="record-result" role="status" style="margin-top:1rem"></div>
+</section>
+<section class="sheet"><h2>Keep a copy elsewhere</h2>
+  <p>Copy <code>{{ checkpoint_file }}</code> to another machine regularly. Somebody who controls this whole server could rewrite the record, but not the copy.</p>
+</section>
+{% endif %}
+{% endblock %}

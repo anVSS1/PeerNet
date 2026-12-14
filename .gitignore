@@ -16,7 +16,6 @@ eggs/
 .eggs/
 lib/
 lib64/
-parts/
 sdist/
 var/
 wheels/
@@ -125,7 +124,15 @@ uploads/
 temp/
 *.pdf
 *.docx
-test_*.py
-*_test.py
 figures.txt
 *.tex
+# PeerNet: papers, signing key and backups never go into git
+/data/
+/logs/
+/backups/
+# Personal tools and settings: never in the repository
+/.github/
+/.mcp.json
+/.claude/
+/CLAUDE.md
+/AGENTS.md

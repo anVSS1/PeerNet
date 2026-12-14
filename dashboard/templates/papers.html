@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% from 'parts/macros.html' import status %}
+{% block title %}Papers · PeerNet{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ 'All papers' if everyone else 'Your papers' }}</h1>
+  <a class="button" href="{{ url_for('dashboard.new_paper') }}">Add a paper</a>
+</div>
+{% if total or search or request.args.get('status') or is_admin %}
+<form class="filters" method="get" role="search">
+  <input type="search" name="q" value="{{ search }}" placeholder="Search title, author or abstract" aria-label="Search papers">
+  <select name="status" aria-label="Status" data-submit>
+    <option value="">Any status</option>
+    {% for key, word in labels.STATUS.items() %}<option value="{{ key }}" {% if request.args.get('status') == key %}selected{% endif %}>{{ word }}</option>{% endfor %}
+  </select>
+  {% if is_admin %}<select name="show" aria-label="Whose papers" data-submit><option value="">My papers</option><option value="all" {% if everyone %}selected{% endif %}>Everyone's papers</option></select>{% endif %}
+  <button class="plain" type="submit">Search</button>
+</form>
+{% endif %}
+{% if papers %}
+<div class="sheet table-wrap">
+  <table class="stack">
+    <thead><tr><th>Paper</th><th>Status</th><th class="number">Score</th><th>AI advice</th><th>Updated</th></tr></thead>
+    <tbody>
+    {% for paper in papers %}{% set assessment = assessments.get(paper.paper_id) %}
+      <tr>
+        <td><a class="paper-title" href="{{ url_for('dashboard.paper', paper_id=paper.paper_id) }}">{{ paper.title }}</a>
+          <div class="quiet small">{% if everyone %}{{ paper.user_id.name }}, {% endif %}version {{ paper.current_version }}</div></td>
+        <td>{{ status(paper.status, labels) }}</td>
+        <td class="number">{{ assessment.scores.overall | score if assessment else '' }}</td>
+        <td>{{ labels.RECOMMENDATION[assessment.recommendation] if assessment else '' }}</td>
+        <td style="white-space:nowrap">{{ paper.updated_at | day }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if pages > 1 %}<nav class="row between" style="margin-top:1rem" aria-label="Pages">
+  {% set keep = {'q': search, 'status': request.args.get('status', ''), 'show': 'all' if everyone else ''} %}
+  {% if page > 1 %}<a href="{{ url_for('dashboard.papers', page=page-1, **keep) }}">Newer papers</a>{% else %}<span></span>{% endif %}
+  <span class="quiet">Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="{{ url_for('dashboard.papers', page=page+1, **keep) }}">Older papers</a>{% else %}<span></span>{% endif %}
+</nav>{% endif %}
+{% elif search or request.args.get('status') %}
+<div class="sheet empty"><h2>No paper matches</h2><p>Try other words or another status.</p><a href="{{ url_for('dashboard.papers') }}">Show all your papers</a></div>
+{% else %}
+<div class="sheet empty"><h2>No papers yet</h2><p>Add a draft. A panel of AI reviewers reads it and tells you what to fix before your supervisor sees it.</p><a class="button" href="{{ url_for('dashboard.new_paper') }}">Add your first paper</a></div>
+{% endif %}
+{% endblock %}

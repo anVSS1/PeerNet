@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% from 'parts/macros.html' import picker as panel_picker, source_fields %}
+{% block title %}Add a paper · PeerNet{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Add a paper</h1></div>
+<form data-upload="/api/papers" class="columns">
+  <div>
+    <section class="sheet"><h2>Your draft</h2>
+      {{ source_fields(lookup, picker.vision) }}
+    </section>
+    <section class="sheet"><h2>AI reviewers</h2>
+      <label class="choice"><input type="checkbox" name="review_now" checked> Start the review as soon as the paper has been read</label>
+      {{ panel_picker(picker) }}
+    </section>
+  </div>
+  <aside class="sheet">
+    <div class="field"><label for="supervisor_id">Supervisor</label>
+      {% if supervisors %}
+      <p class="hint">They see nothing until you hand the paper in.</p>
+      <select id="supervisor_id" name="supervisor_id"><option value="">Choose later</option>{% for person in supervisors %}<option value="{{ person.id }}" {% if person.id|string == last_supervisor %}selected{% endif %}>{{ person.name }}</option>{% endfor %}</select>
+      {% else %}<p class="hint">Nobody has the supervisor role yet. An administrator can add it.</p>{% endif %}
+    </div>
+    <button type="submit" class="wide">Add paper</button>
+    <p class="form-error" role="alert"></p>
+    {% if not test_mode %}<p class="quiet small" style="margin-top:1rem">Your paper stays on this organization's servers, including when the AI reads it.</p>{% endif %}
+  </aside>
+</form>
+{% endblock %}

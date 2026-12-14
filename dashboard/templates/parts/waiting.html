@@ -1,0 +1,18 @@
+{% set words = {'waiting': 'Waiting', 'reading': 'Reading', 'done': 'Finished', 'failed': 'Failed'} %}
+<section class="sheet" data-watch="{{ api }}/status" data-status="{{ paper.status }}" aria-live="polite" style="margin-bottom:1.25rem">
+  <h2>{{ 'Reading your paper' if paper.status == 'processing' else 'The AI reviewers are working' }}</h2>
+  <p class="step">{{ (paper.status_message or 'Starting') if paper.status == 'processing' else (run.current_step if run else 'Starting') }}</p>
+  {% if paper.status == 'reviewing' and run %}
+  <div class="progress"><span style="width: {{ run.progress }}%"></span></div>
+  <ul class="waiting-list">
+    {% for member in run.panel %}{% set state = run.reviewer_states.get(member.key, {}) %}
+    <li><span><b>{{ member.name }}</b> <span class="quiet">{{ member.model_label }}</span></span>
+      <span class="quiet" data-reviewer="{{ member.key }}">{{ state.get('error') or state.get('step') or words.get(state.get('state'), 'Waiting') }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <p class="quiet">This can take several minutes. You can close this page and come back later.</p>
+  {% if paper.status == 'reviewing' and run and owner %}
+  <div><button class="plain" data-action="{{ api }}/runs/{{ run.run_id }}/stop" data-confirm="Stop this review? What the reviewers have written so far is lost.">Stop the review</button><p class="form-error" role="alert"></p></div>
+  {% endif %}
+</section>

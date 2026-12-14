@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% from 'parts/macros.html' import status %}
+{% block title %}Decisions · PeerNet{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Papers waiting for you</h1><p>The AI panel only advises. Your decision is the one that counts.</p></div></div>
+{% macro table(rows, waiting) %}
+<div class="sheet table-wrap"><table class="stack">
+  <thead><tr><th>Paper</th><th>Author</th><th class="number">AI score</th><th>AI advice</th><th>{{ 'Handed in' if waiting else 'Status' }}</th></tr></thead>
+  <tbody>{% for paper in rows %}{% set assessment = assessments.get(paper.paper_id) %}
+    <tr>
+      <td><a class="paper-title" href="{{ url_for('dashboard.paper', paper_id=paper.paper_id) }}">{{ paper.title }}</a><div class="quiet small">Version {{ paper.current_version }}{% if paper.integrity_warnings %}, <span class="tag must">has a warning</span>{% endif %}</div></td>
+      <td>{{ paper.user_id.name }}</td>
+      <td class="number">{{ assessment.scores.overall | score if assessment else '' }}</td>
+      <td>{{ labels.RECOMMENDATION[assessment.recommendation] if assessment else '' }}</td>
+      <td style="white-space:nowrap">{% if waiting %}{{ paper.submitted_at | day }}{% else %}{{ status(paper.status, labels) }}{% endif %}</td>
+    </tr>{% endfor %}
+  </tbody></table></div>
+{% endmacro %}
+{% if waiting %}{{ table(waiting, true) }}{% else %}<div class="sheet empty"><h2>Nothing is waiting</h2><p>Papers appear here when an author chooses you and hands one in.</p></div>{% endif %}
+{% if others %}<h2 style="margin:2.2rem 0 1rem">Earlier papers</h2>{{ table(others, false) }}{% endif %}
+{% endblock %}

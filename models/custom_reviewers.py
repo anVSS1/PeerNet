@@ -1,5 +1,5 @@
 '''
-PeerNet++ Custom Reviewer Model
+PeerNet Custom Reviewer Model
 ===============================
 User-defined AI reviewer personalities.
 
@@ -15,13 +15,12 @@ Expertise Areas: methodology, novelty, clarity, theory, application
 '''
 
 from mongoengine import Document, StringField, ReferenceField, FloatField, DateTimeField, DictField
-from datetime import datetime
 from models.users import User
+from utils.clock import now
 
 class CustomReviewer(Document):
     user = ReferenceField(User, required=True)
     name = StringField(required=True, max_length=100)
-    avatar = StringField(default='default')
     
     # Personality traits (0.0 to 1.0)
     strictness = FloatField(min_value=0.0, max_value=1.0, default=0.5)
@@ -32,22 +31,24 @@ class CustomReviewer(Document):
     optimism = FloatField(min_value=0.0, max_value=1.0, default=0.5)
     
     # Expertise areas
-    expertise = StringField(choices=['methodology', 'novelty', 'clarity', 'theory', 'application'], default='methodology')
+    expertise = StringField(choices=['methodology', 'novelty', 'clarity', 'theory', 'application', 'ethics'], default='methodology')
     
-    created_at = DateTimeField(default=datetime.utcnow)
-    updated_at = DateTimeField(default=datetime.utcnow)
+    created_at = DateTimeField(default=now)
+    updated_at = DateTimeField(default=now)
     
-    meta = {'collection': 'custom_reviewers'}
+    # Free text: what this reviewer should also pay attention to
+    instructions = StringField(max_length=600, default='')
+
+    meta = {'collection': 'custom_reviewers', 'strict': False}
     
     def save(self, *args, **kwargs):
-        self.updated_at = datetime.utcnow()
+        self.updated_at = now()
         return super().save(*args, **kwargs)
     
     def to_dict(self):
         return {
             'id': str(self.id),
             'name': self.name,
-            'avatar': self.avatar,
             'strictness': self.strictness,
             'detail_focus': self.detail_focus,
             'innovation_bias': self.innovation_bias,
@@ -55,5 +56,6 @@ class CustomReviewer(Document):
             'methodology_rigor': self.methodology_rigor,
             'optimism': self.optimism,
             'expertise': self.expertise,
+            'instructions': self.instructions or '',
             'created_at': self.created_at.isoformat() if self.created_at else None
         }

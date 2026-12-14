@@ -1,41 +1,43 @@
-'''
-PeerNet++ Authentication Middleware
-===================================
-Flask decorators and helpers for user authentication.
-
-Decorators:
-- @login_required: Redirect to login if no session
-- @require_auth: Return 401 JSON error for API routes
-
-Helpers:
-- get_current_user(): Get User model from session
-- check_auth(): Check if user is authenticated
-'''
+"""Who is signed in."""
 
 from functools import wraps
-from flask import session, redirect, url_for, request
+
+from flask import g, has_request_context, jsonify, redirect, request, session, url_for
+
 from models.users import User
 
-def login_required(f):
-    @wraps(f)
-    def decorated_function(*args, **kwargs):
-        if 'user_id' not in session:
-            return redirect(url_for('dashboard.login_page'))
-        return f(*args, **kwargs)
-    return decorated_function
 
 def get_current_user():
     user_id = session.get('user_id')
     if not user_id:
         return None
-    return User.objects(id=user_id).first()
+    if has_request_context() and getattr(g, 'current_user_id', None) == user_id:
+        return g.current_user
+    try:
+        user = User.objects(id=user_id).first()
+    except Exception:
+        return None
+    user = user if user and getattr(user, 'is_active', False) else None
+    g.current_user_id, g.current_user = user_id, user
+    return user
 
-def check_auth():
-    """Check if user is authenticated"""
-    return 'user_id' in session
 
-def require_auth():
-    """Redirect to login if not authenticated"""
-    if not check_auth():
-        return redirect(url_for('dashboard.login_page'))
-    return None
+def login_required(function):
+    """For pages: send people to the sign-in page and back afterwards."""
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        if not get_current_user():
+            session.clear()
+            return redirect(url_for('dashboard.login_page', next=request.full_path.rstrip('?')))
+        return function(*args, **kwargs)
+    return wrapper
+
+
+def require_auth(function):
+    """For the API: answer with an error."""
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        if not get_current_user():
+            return jsonify({'error': 'Please sign in.'}), 401
+        return function(*args, **kwargs)
+    return wrapper

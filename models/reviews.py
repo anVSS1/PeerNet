@@ -1,51 +1,44 @@
-'''
-PeerNet++ Review Model
-======================
-MongoEngine model for AI reviewer assessments.
+"""What one AI reviewer wrote about one version of a paper."""
 
-Key Fields:
-- paper: Reference to the reviewed Paper
-- reviewer_id: Agent ID (e.g., 'methodology_expert')
-- scores: Dict with novelty, clarity, methodology, relevance, overall
-- written_feedback: Detailed textual review
-- confidence: Model confidence 0.0-1.0
-- logs: Debug info and reasoning traces
-'''
+from mongoengine import (DateTimeField, DictField, Document, FloatField, IntField, ListField,
+                         StringField)
 
-from mongoengine import Document, StringField, DictField, DateTimeField, FloatField, ReferenceField
-from datetime import datetime
-from .papers import Paper
+from utils.clock import now
+
 
 class Review(Document):
-    paper = ReferenceField(Paper, required=True)
-    reviewer_id = StringField(required=True)  # Agent ID
-    scores = DictField()  # e.g., {"novelty": 7, "clarity": 8, "methodology": 6, "relevance": 8, "overall": 7.25}
-    written_feedback = StringField()
+    paper_id = StringField(required=True)
+    version_number = IntField(default=1)
+    run_id = StringField(required=True)
+    reviewer_id = StringField(required=True)  # place in the panel: r1, r2...
+    reviewer_name = StringField()
+    persona = DictField()
+    model = StringField()
+
+    summary = StringField()
+    scores = DictField()
+    recommendation = StringField()
+    strengths = ListField(DictField())   # point, section, quote, quote_found
+    weaknesses = ListField(DictField())  # point, why, fix, severity, section, quote, quote_found
+    questions = ListField(StringField())
+    uncertainty = StringField()
     confidence = FloatField(min_value=0.0, max_value=1.0)
-    logs = StringField()  # Debugging/logs
-    created_at = DateTimeField(default=datetime.now)
-    updated_at = DateTimeField(default=datetime.now)
+    created_at = DateTimeField(default=now)
 
-    meta = {'collection': 'reviews'}
-
-    def save(self, *args, **kwargs):
-        self.updated_at = datetime.now()
-        return super().save(*args, **kwargs)
+    meta = {'collection': 'reviews', 'strict': False, 'indexes': ['paper_id', 'run_id']}
 
     def to_dict(self):
-        try:
-            return {
-                'id': str(self.id),
-                'paper_id': self.paper.paper_id if self.paper else None,
-                'reviewer_id': self.reviewer_id,
-                'scores': self.scores,
-                'written_feedback': self.written_feedback,
-                'confidence': self.confidence,
-                'logs': self.logs,
-                'created_at': self.created_at.isoformat() if self.created_at else None,
-                'updated_at': self.updated_at.isoformat() if self.updated_at else None
-            }
-        except Exception as e:
-            import logging
-            logging.error("Error converting review to dict: %s", str(e))
-            return {'error': 'Failed to serialize review'}
+        return {
+            'reviewer_id': self.reviewer_id,
+            'reviewer_name': self.reviewer_name,
+            'persona': dict(self.persona or {}),
+            'model': self.model,
+            'summary': self.summary,
+            'scores': dict(self.scores or {}),
+            'recommendation': self.recommendation,
+            'strengths': [dict(item) for item in self.strengths or []],
+            'weaknesses': [dict(item) for item in self.weaknesses or []],
+            'questions': list(self.questions or []),
+            'uncertainty': self.uncertainty,
+            'confidence': self.confidence,
+        }
