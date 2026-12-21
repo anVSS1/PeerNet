@@ -12,6 +12,7 @@ authors:
     family-names: Kannoun
 repository-code: "https://github.com/anVSS1/PeerNet"
 url: "https://github.com/anVSS1/PeerNet"
+doi: "10.5281/zenodo.25467119"
 abstract: "Private paper review before submission using a panel of local AI reviewers, safeguard checks, and a signed audit record."
 keywords:
   - peer-review

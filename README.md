@@ -1,6 +1,6 @@
 # PeerNet
 
-**Version 4.1.0** · [What changed](CHANGELOG.md) · MIT License
+**Version 4.1.0** · [What changed](CHANGELOG.md) · MIT License · [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25467119.svg)](https://doi.org/10.5281/zenodo.25467119)
 
 Private paper review before you submit. A researcher uploads a draft, a panel of AI reviewers reads it and says what to
 fix, and the supervisor decides. Everything runs on the organization's own servers: the website, the database and the AI
@@ -213,3 +213,7 @@ The tests use an in-memory database and a fake model server, so they need neithe
 - **Mohamed Kannoun**: [GitHub](https://github.com/kannoun), [LinkedIn](https://www.linkedin.com/in/kannoun)
 
 MIT License, see [LICENSE](LICENSE). The fonts Source Serif 4 and Source Sans 3 are under the SIL Open Font License.
+
+## Citation
+
+If you use PeerNet in your work, please cite it using the DOI [10.5281/zenodo.25467119](https://doi.org/10.5281/zenodo.25467119) or the metadata in [CITATION.cff](CITATION.cff).
