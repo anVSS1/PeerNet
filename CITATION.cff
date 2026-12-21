@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+title: PeerNet
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
+authors:
+  - given-names: Anass
+    family-names: Ouzaouit
+    orcid: "https://orcid.org/0009-0003-6187-3120"
+  - given-names: Abdelaziz
+    family-names: Afquir
+  - given-names: Mohamed
+    family-names: Kannoun
+repository-code: "https://github.com/anVSS1/PeerNet"
+url: "https://github.com/anVSS1/PeerNet"
+abstract: "Private paper review before submission using a panel of local AI reviewers, safeguard checks, and a signed audit record."
+keywords:
+  - peer-review
+  - llm
+  - multi-agent
+  - local-models
+  - academic-publishing
+license: MIT
+version: 4.1.0
+date-released: "2026-12-20"
